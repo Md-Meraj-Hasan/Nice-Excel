@@ -1,4 +1,4 @@
-name: Build NiceExcel Native APK
+name: Build NiceExcel Native GUI + HyperFormula APK
 
 on:
   workflow_dispatch:
@@ -23,6 +23,13 @@ jobs:
       - name: Run backend API and data-tool tests
         working-directory: backend
         run: python -m pytest tests -q
+      - name: Setup Node for offline HyperFormula bundle
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - name: Build pinned HyperFormula runtime bundle
+        run: npm ci && npm run build:hyperformula && npm run test:hyperformula
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
@@ -43,7 +50,7 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: NiceExcel-Native-debug-apk
+          name: NiceExcel-HyperFormula-Native-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
