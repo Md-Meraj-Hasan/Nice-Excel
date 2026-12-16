@@ -4,6 +4,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
+import android.view.Gravity
 import java.io.OutputStream
 import java.util.Locale
 
@@ -96,11 +97,20 @@ internal object NativePdfExporter {
                         canvas.drawRect(x, y, x + COL_WIDTH, y + ROW_HEIGHT, borderPaint)
                         textPaint.color = style?.textColor ?: 0xFF17212B.toInt()
                         textPaint.textSize = (style?.fontSize ?: 9f).coerceIn(7f, 10f)
-                        textPaint.typeface = if (style?.bold == true) Typeface.create("sans-serif", Typeface.BOLD) else Typeface.create("sans-serif", Typeface.NORMAL)
+                        val typefaceStyle = (if (style?.bold == true) Typeface.BOLD else Typeface.NORMAL) or
+                            (if (style?.italic == true) Typeface.ITALIC else Typeface.NORMAL)
+                        textPaint.typeface = Typeface.create("sans-serif", typefaceStyle)
+                        textPaint.isUnderlineText = style?.underline == true
                         val clipped = cells[address].orEmpty().replace('\n', ' ').replace('\r', ' ')
                         canvas.save()
                         canvas.clipRect(x + 3f, y + 1f, x + COL_WIDTH - 3f, y + ROW_HEIGHT - 1f)
-                        canvas.drawText(clipped, x + 4f, y + 15f, textPaint)
+                        val textWidth = textPaint.measureText(clipped)
+                        val textX = when (style?.alignment) {
+                            Gravity.CENTER -> x + (COL_WIDTH - textWidth) / 2f
+                            Gravity.CENTER_VERTICAL or Gravity.END -> x + COL_WIDTH - textWidth - 4f
+                            else -> x + 4f
+                        }
+                        canvas.drawText(clipped, textX, y + 15f, textPaint)
                         canvas.restore()
                     }
                     y += ROW_HEIGHT
