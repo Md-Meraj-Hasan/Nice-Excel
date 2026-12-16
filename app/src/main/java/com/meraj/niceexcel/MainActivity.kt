@@ -42,6 +42,7 @@ class MainActivity : Activity() {
     private var filterColumn: String? = null
     private var filterText: String? = null
     private val filterCriteria = linkedMapOf<String, String>()
+    private var filterFillColor: Int? = null
     private var tableHeaderRow: Int? = null
     private var sheetName = "Sheet1"
     private var selected = "A1"
@@ -712,7 +713,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
                 "Sort column A → Z" to { sortColumn() },
                 "Sort column Z → A" to { sortColumn(descending = true) },
                 "Filter column…" to { filterMenu() },
-                "Clear filter" to { filterColumn = null; filterText = null; filterCriteria.clear(); refreshFilterVisibility() },
+                "Clear filter" to { filterColumn = null; filterText = null; filterCriteria.clear(); filterFillColor = null; refreshFilterVisibility() },
                 "Find / Replace…" to { findReplaceMenu() },
                 "Workbook data range info" to { val used = usedRange(); status.text = "Used range: A1:${colName(used.second)}${used.first}" }
             )
@@ -950,19 +951,23 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
             if (filterColumn != null && filterText != null) mapOf(filterColumn!! to filterText!!) else emptyMap()
         }
         val rowLimit = rowCount
-        // Snapshot every active column criterion; workers never read mutable workbook maps.
+        val capturedFillColor = filterFillColor
+        // Snapshot active text and fill-colour criteria on the UI thread.
         val columnValues = criteria.mapValues { (col, _) ->
             (2..rowLimit).associateWith { row -> gridDisplay("${col}$row") }
         }
-        status.text = if (criteria.isEmpty()) "Clearing filters…" else "Applying filters…"
+        val rowFillMatches = if (capturedFillColor == null) emptySet() else
+            (2..rowLimit).filter { row -> (0 until colLimit).any { c -> sheetStyles["${colName(c)}$row"]?.fillColor == capturedFillColor } }.toSet()
+        val hasActiveFilter = criteria.isNotEmpty() || capturedFillColor != null
+        status.text = if (hasActiveFilter) "Applying filters…" else "Clearing filters…"
         try {
             backgroundExecutor.execute {
                 try {
                     val headerLimit = tableHeaderRow ?: 1
                     val visibleRows = (2..rowLimit).filter { row ->
-                        row <= headerLimit || criteria.all { (col, query) ->
+                        row <= headerLimit || (criteria.all { (col, query) ->
                             columnValues[col]?.get(row).orEmpty().contains(query, ignoreCase = true)
-                        }
+                        } && (capturedFillColor == null || row in rowFillMatches))
                     }.toSet()
                     mainHandler.post {
                         // Drop stale results after a sheet switch, newer filter, row-count change,
@@ -972,7 +977,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
                             workbookRevision.get() != capturedRevision ||
                             filterCriteria.toMap().ifEmpty {
                                 if (filterColumn != null && filterText != null) mapOf(filterColumn!! to filterText!!) else emptyMap()
-                            } != criteria) return@post
+                            } != criteria || filterFillColor != capturedFillColor) return@post
                         if (columnValues.any { (col, values) ->
                                 values.any { (row, value) -> gridDisplay("${col}$row") != value }
                             }) return@post
@@ -984,7 +989,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
                         }
                         frozenRowHorizontal.visibility = android.view.View.VISIBLE
                         grid.requestLayout()
-                        status.text = if (criteria.isEmpty()) "Filter cleared" else "Filters applied: " + criteria.entries.joinToString(" AND ") { "${it.key} contains '${it.value}'" }
+                        status.text = if (!hasActiveFilter) "Filter cleared" else "Filters applied: " + criteria.entries.joinToString(" AND ") { "${it.key} contains '${it.value}'" } + if (capturedFillColor != null) " + selected cell colour" else ""
                     }
                 } catch (error: Exception) {
                     mainHandler.post {
@@ -1372,9 +1377,9 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
         val criteria = filterCriteria.toMap().ifEmpty {
             if (filterColumn != null && filterText != null) mapOf(filterColumn!! to filterText!!) else emptyMap()
         }
-        return criteria.all { (column, query) ->
-            gridDisplay("${column}$row").contains(query, ignoreCase = true)
-        }
+        val textMatches = criteria.all { (column, query) -> gridDisplay("${column}$row").contains(query, ignoreCase = true) }
+        val colourMatches = filterFillColor == null || (0 until colLimit).any { c -> sheetStyles["${colName(c)}$row"]?.fillColor == filterFillColor }
+        return textMatches && colourMatches
     }
 
     private fun createRowView(row: Int, columnWidths: List<Int>): LinearLayout {
@@ -3271,6 +3276,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
         filterColumn = null
         filterText = null
         filterCriteria.clear()
+        filterFillColor = null
         for (i in 0 until grid.childCount) {
             val rowView = grid.getChildAt(i) as? LinearLayout ?: continue
             rowView.visibility = android.view.View.VISIBLE
@@ -3281,10 +3287,8 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
 
     private fun filterByCellColour() {
         val fill = sheetStyles[selected]?.fillColor ?: run { status.text = "Select a filled cell first"; return }
-        val header = tableHeaderRow ?: 1
-        val matching = (header + 1..rowCount).filter { row -> (0 until colLimit).any { c -> sheetStyles[colName(c) + row]?.fillColor == fill } }.toSet()
-        for (i in 0 until grid.childCount) { val rowView = grid.getChildAt(i) as? LinearLayout ?: continue; val row = rowView.tag as? Int ?: (i + 2); rowView.visibility = if (row <= header || row in matching) android.view.View.VISIBLE else android.view.View.GONE }
-        status.text = "Colour filter: " + matching.size + " matching row(s)"
+        filterFillColor = fill
+        refreshFilterVisibility()
     }
 
     private fun formulaDependenciesMenu() {
