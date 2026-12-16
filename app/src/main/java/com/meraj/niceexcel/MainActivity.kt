@@ -3541,7 +3541,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
         }
         val cacheKey = "$sheetName|$address|$raw|${st?.numberFormat ?: "General"}"
         // Formula cells are evaluated only by HyperFormula's isolated runtime.
-        // Never synchronously invoke POI or the legacy local FormulaEngine here.
+        // HyperFormula is the only formula calculation engine; never evaluate formulas on the UI thread.
         return formulaDisplayCache[cacheKey] ?: "…"
     }
     private fun formatNumber(value: Double, format: String, fallback: String): String = when (format) {
