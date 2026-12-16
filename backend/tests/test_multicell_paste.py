@@ -1,17 +1,12 @@
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-HTML_FILES = [
-    ROOT / 'backend' / 'niceexcel_api' / 'static' / 'index.html',
-    ROOT / 'app' / 'src' / 'main' / 'assets' / 'niceexcel_index.html',
-]
+NATIVE = ROOT / "app" / "src" / "main" / "java" / "com" / "meraj" / "niceexcel" / "MainActivity.kt"
 
 
-def test_web_and_native_support_tabular_clipboard_paste():
-    for path in HTML_FILES:
-        html = path.read_text(encoding='utf-8')
-        assert 'async function pasteTabularText(text)' in html
-        assert "row.split('\\t')" in html
-        assert "addEventListener('paste'" in html
-        assert "json('PATCH',{sheet:activeSheet,cells})" in html
-        assert 'Pasted data exceeds the visible grid' in html
+def test_native_clipboard_supports_tabular_range_paste():
+    native = NATIVE.read_text(encoding="utf-8")
+    assert "pasteRangeFromClipboard()" in native
+    assert "ClipData" in native
+    assert "split('\\n')" in native or "split(\\"\\n\\")" in native
+    assert "split('\\t')" in native or "split(\\"\\t\\")" in native
