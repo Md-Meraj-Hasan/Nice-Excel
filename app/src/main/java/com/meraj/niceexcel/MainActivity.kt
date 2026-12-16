@@ -2360,10 +2360,16 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
         }
     }
 
+    private fun validateCellWrites(writes: Map<String, String>): String? {
+        for ((address, value) in writes) {
+            val error = dataValidationRulesBySheet[sheetName].orEmpty().filter { address in parseCellRange(it.range) }.firstNotNullOfOrNull { it.validateValue(value) }
+            if (error != null) return "$address: $error"
+        }
+        return null
+    }
+
     private fun putCell(address:String,value:String): Boolean {
-        val validationError = dataValidationRulesBySheet[sheetName].orEmpty()
-            .filter { address in parseCellRange(it.range) }
-            .firstNotNullOfOrNull { it.validateValue(value) }
+        val validationError = validateCellWrites(mapOf(address to value))
         if (validationError != null) {
             status.text = "$address: $validationError"
             Toast.makeText(this, "$address: $validationError", Toast.LENGTH_LONG).show()
@@ -2450,7 +2456,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
                 val textSeries = sourceValues.size >= 2 && textMatches.all { it != null } && (vertical || horizontal) &&
                     textMatches.map { it!!.groupValues[1] }.distinct().size == 1
                 val textStep = if (textSeries) (textMatches.last()!!.groupValues[2].toDoubleOrNull() ?: 0.0) - (textMatches[textMatches.lastIndex - 1]!!.groupValues[2].toDoubleOrNull() ?: 0.0) else 0.0
-                var filled = 0
+                val plannedWrites = linkedMapOf<String, String>()
                 val lastSeedAddress = sourceCells.last()
                 val lastSeedPos = cellPosition(lastSeedAddress)
                 val lastSeedValue = sourceValues.last()
@@ -2480,8 +2486,18 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
                             if (valueAtSeed.trimStart().startsWith("=") && seedPos != null) translateFormula(valueAtSeed, seedPos, pos) else valueAtSeed
                         }
                     }
-                    if (value.isNotEmpty()) { data[address] = value; filled++ }
+                    if (value.isNotEmpty()) plannedWrites[address] = value
                 }
+                val validationError = validateCellWrites(plannedWrites)
+                if (validationError != null) {
+                    status.text = "Auto Fill rejected • $validationError"
+                    Toast.makeText(this, status.text, Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                undoHistory.getOrPut(sheetName) { mutableListOf() }.add(data.toMap())
+                redoHistory.getOrPut(sheetName) { mutableListOf() }.clear()
+                plannedWrites.forEach { (address, value) -> data[address] = value }
+                val filled = plannedWrites.size
                 workbookRevision.incrementAndGet()
                 formulaDisplayCache.clear()
                 render()
@@ -2593,10 +2609,21 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
             .setPositiveButton("Replace all") { _,_ ->
                 val q=find.text.toString()
                 if(q.isNotEmpty()) {
-                    var changed=0
-                    data.toMap().forEach { (address,value) ->
-                        if(value.contains(q,true)) { data[address]=value.replace(q,replace.text.toString(),ignoreCase=true); changed++ }
+                    val plannedWrites = data.toMap().mapNotNull { (address, value) ->
+                        if (value.contains(q, true)) address to value.replace(q, replace.text.toString(), ignoreCase = true) else null
+                    }.toMap()
+                    val validationError = validateCellWrites(plannedWrites)
+                    if (validationError != null) {
+                        status.text = "Replace All rejected • $validationError"
+                        Toast.makeText(this, status.text, Toast.LENGTH_LONG).show()
+                        return@setPositiveButton
                     }
+                    var changed=0
+                    if (plannedWrites.isNotEmpty()) {
+                        undoHistory.getOrPut(sheetName) { mutableListOf() }.add(data.toMap())
+                        redoHistory.getOrPut(sheetName) { mutableListOf() }.clear()
+                    }
+                    plannedWrites.forEach { (address, value) -> data[address] = value; changed++ }
                     if (changed > 0) {
                         formulaDisplayCache.clear()
                         render()
@@ -3444,7 +3471,13 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
             val rows = cells.mapNotNull { Regex("[0-9]+").find(it)?.value?.toIntOrNull() }.distinct().sorted()
             val columns = cells.mapNotNull { Regex("^[A-Z]+").find(it)?.value }.distinct().sortedBy { columnIndex(it) }
             when (which) {
-                0 -> { var changed = 0; cells.forEach { a -> val old = data[a].orEmpty(); if (old != old.trim()) { data[a] = old.trim(); changed++ } }; workbookRevision.incrementAndGet(); render(); status.text = "Trimmed " + changed + " cell(s)" }
+                0 -> {
+                    val plannedWrites = cells.mapNotNull { a -> val old = data[a].orEmpty(); if (old != old.trim()) a to old.trim() else null }.toMap()
+                    val validationError = validateCellWrites(plannedWrites)
+                    if (validationError != null) { status.text = "Trim rejected • $validationError"; Toast.makeText(this, status.text, Toast.LENGTH_LONG).show(); return@setItems }
+                    if (plannedWrites.isNotEmpty()) { undoHistory.getOrPut(sheetName) { mutableListOf() }.add(data.toMap()); redoHistory.getOrPut(sheetName) { mutableListOf() }.clear() }
+                    plannedWrites.forEach { (a, v) -> data[a] = v }
+                    workbookRevision.incrementAndGet(); render(); status.text = "Trimmed " + plannedWrites.size + " cell(s)" }
                 1 -> {
                     if (rows.size < 2) { status.text = "Select a header and data rows"; return@setItems }
                     val seen = mutableSetOf<String>(); var removed = 0
