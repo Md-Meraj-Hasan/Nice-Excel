@@ -3191,34 +3191,70 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
     }
 
     private fun conditionalFormattingMenu() {
-        val rangeInput = EditText(this).apply { hint = "Range e.g. A1:D20"; setSingleLine(true); setText(selectedRangeLabel ?: selected) }
+        val rangeInput = EditText(this).apply {
+            hint = "Range e.g. A1:D20"
+            setSingleLine(true)
+            setText(selectedRangeLabel ?: selected)
+        }
         val options = arrayOf("Greater than", "Less than", "Equal to", "Text contains", "Duplicate values", "Blank cells")
-        AlertDialog.Builder(this).setTitle("Conditional Formatting").setView(rangeInput)
-            .setItems(options) { _, which ->
+        AlertDialog.Builder(this).setTitle("Conditional Formatting")
+            .setView(rangeInput)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Next") { _, _ ->
                 val rawRange = rangeInput.text.toString().trim().uppercase(Locale.ROOT)
                 val range = if (Regex("^[A-Z]{1,3}[0-9]+$").matches(rawRange)) "$rawRange:$rawRange" else rawRange
                 val cells = parseCellRange(range)
-                if (cells.isEmpty()) { status.text = "Enter a valid range such as A1:D20"; return@setItems }
-                if (which >= 4) {
-                    val rule = ConditionalFormatRule(type = if (which == 4) "duplicateValues" else "blanks", range = range)
-                    applyConditionalRule(rule, cells)
-                } else {
-                    val valueInput = EditText(this).apply { hint = if (which == 3) "Text to find" else "Number"; setSingleLine(true) }
-                    AlertDialog.Builder(this).setTitle(options[which]).setView(valueInput).setNegativeButton("Cancel", null)
-                        .setPositiveButton("Apply") { _, _ ->
-                            val value = valueInput.text.toString().trim()
-                            if (value.isEmpty()) { status.text = "Enter a value"; return@setPositiveButton }
-                            val type = if (which == 3) "textContains" else "cellValue"
-                            val op = when (which) { 0 -> "greaterThan"; 1 -> "lessThan"; else -> "equal" }
-                            applyConditionalRule(ConditionalFormatRule(type = type, range = range, operator = op, value = value, text = value), cells)
-                        }.showProfessional()
+                if (cells.isEmpty()) {
+                    status.text = "Enter a valid range such as A1:D20"
+                    return@setPositiveButton
                 }
-            }.setNegativeButton("Cancel", null).showProfessional()
+                AlertDialog.Builder(this).setTitle("Choose conditional rule")
+                    .setItems(options) { _, which ->
+                        if (which >= 4) {
+                            val rule = ConditionalFormatRule(
+                                type = if (which == 4) "duplicateValues" else "blanks",
+                                range = range
+                            )
+                            applyConditionalRule(rule, cells)
+                        } else {
+                            val valueInput = EditText(this).apply {
+                                hint = if (which == 3) "Text to find" else "Number"
+                                setSingleLine(true)
+                            }
+                            AlertDialog.Builder(this).setTitle(options[which])
+                                .setView(valueInput)
+                                .setNegativeButton("Cancel", null)
+                                .setPositiveButton("Apply") { _, _ ->
+                                    val value = valueInput.text.toString().trim()
+                                    if (value.isEmpty()) {
+                                        status.text = "Enter a value"
+                                        return@setPositiveButton
+                                    }
+                                    val type = if (which == 3) "textContains" else "cellValue"
+                                    val op = when (which) {
+                                        0 -> "greaterThan"
+                                        1 -> "lessThan"
+                                        else -> "equal"
+                                    }
+                                    applyConditionalRule(
+                                        ConditionalFormatRule(type = type, range = range, operator = op, value = value, text = value),
+                                        cells
+                                    )
+                                }.showProfessional()
+                        }
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .showProfessional()
+            }
+            .showProfessional()
     }
 
     private fun applyConditionalRule(rule: ConditionalFormatRule, cells: List<String>) {
         val error = ConditionalFormatting.validate(rule)
-        if (error != null) { status.text = error; return }
+        if (error != null) {
+            status.text = error
+            return
+        }
         val values = cells.map { data[it] }
         val counts = ConditionalFormatting.duplicateCounts(values)
         var changed = 0
@@ -3226,40 +3262,76 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
             val value = values[index]
             val key = value?.trim()?.lowercase(Locale.ROOT).orEmpty()
             if (ConditionalFormatting.matches(rule, value, counts[key] ?: 0)) {
-                styleFor(address).apply { fillColor = 0xFFFFF2CC.toInt(); textColor = 0xFF7F6000.toInt() }
+                styleFor(address).apply {
+                    fillColor = 0xFFFFF2CC.toInt()
+                    textColor = 0xFF7F6000.toInt()
+                }
                 changed++
             }
         }
         render()
-        status.text = "Conditional formatting applied to " + changed + " cell(s)"
+        status.text = "Conditional formatting applied to $changed cell(s)"
     }
 
     private fun dataValidationMenu() {
-        val rangeInput = EditText(this).apply { hint = "Range e.g. A1:A20"; setSingleLine(true); setText(selectedRangeLabel ?: selected) }
+        val rangeInput = EditText(this).apply {
+            hint = "Range e.g. A1:A20"
+            setSingleLine(true)
+            setText(selectedRangeLabel ?: selected)
+        }
         val choices = arrayOf("Whole numbers", "Decimal numbers", "Text only", "Allowed list")
-        AlertDialog.Builder(this).setTitle("Data Validation").setView(rangeInput).setItems(choices) { _, which ->
-            val cells = parseCellRange(rangeInput.text.toString())
-            if (cells.isEmpty()) { status.text = "Enter a valid range"; return@setItems }
-            if (which == 3) {
-                val allowedInput = EditText(this).apply { hint = "Allowed values separated by commas"; setSingleLine(true) }
-                AlertDialog.Builder(this).setTitle("Allowed values").setView(allowedInput).setNegativeButton("Cancel", null)
-                    .setPositiveButton("Check") { _, _ ->
-                        val allowed = allowedInput.text.toString().split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-                        val invalid = cells.filter { data[it].orEmpty().isNotBlank() && data[it].orEmpty() !in allowed }
-                        status.text = if (invalid.isEmpty()) "Validation passed for " + cells.size + " cells" else "Invalid cells: " + invalid.take(6).joinToString()
-                    }.showProfessional()
-            } else {
-                val invalid = cells.filter { address ->
-                    val value = data[address].orEmpty().trim()
-                    if (value.isEmpty() || value.startsWith("=")) false else when (which) {
-                        0 -> value.toLongOrNull() == null
-                        1 -> value.toDoubleOrNull() == null
-                        else -> value.toDoubleOrNull() != null
-                    }
+        AlertDialog.Builder(this).setTitle("Data Validation")
+            .setView(rangeInput)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Next") { _, _ ->
+                val range = rangeInput.text.toString().trim().uppercase(Locale.ROOT)
+                val cells = parseCellRange(range)
+                if (cells.isEmpty()) {
+                    status.text = "Enter a valid range"
+                    return@setPositiveButton
                 }
-                status.text = if (invalid.isEmpty()) "Validation passed for " + cells.size + " cells" else "Invalid cells: " + invalid.take(6).joinToString()
+                AlertDialog.Builder(this).setTitle("Choose validation type")
+                    .setItems(choices) { _, which ->
+                        if (which == 3) {
+                            val allowedInput = EditText(this).apply {
+                                hint = "Allowed values separated by commas"
+                                setSingleLine(true)
+                            }
+                            AlertDialog.Builder(this).setTitle("Allowed values")
+                                .setView(allowedInput)
+                                .setNegativeButton("Cancel", null)
+                                .setPositiveButton("Check") { _, _ ->
+                                    val allowed = allowedInput.text.toString().split(",")
+                                        .map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                                    val invalid = cells.filter {
+                                        data[it].orEmpty().isNotBlank() && data[it].orEmpty() !in allowed
+                                    }
+                                    status.text = if (invalid.isEmpty()) {
+                                        "Validation passed for ${cells.size} cells"
+                                    } else {
+                                        "Invalid cells: ${invalid.take(6).joinToString()}"
+                                    }
+                                }.showProfessional()
+                        } else {
+                            val invalid = cells.filter { address ->
+                                val value = data[address].orEmpty().trim()
+                                if (value.isEmpty() || value.startsWith("=")) false else when (which) {
+                                    0 -> value.toLongOrNull() == null
+                                    1 -> value.toDoubleOrNull() == null
+                                    else -> value.toDoubleOrNull() != null
+                                }
+                            }
+                            status.text = if (invalid.isEmpty()) {
+                                "Validation passed for ${cells.size} cells"
+                            } else {
+                                "Invalid cells: ${invalid.take(6).joinToString()}"
+                            }
+                        }
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .showProfessional()
             }
-        }.setNegativeButton("Cancel", null).showProfessional()
+            .showProfessional()
     }
 
     private fun dataCleaningMenu() {
