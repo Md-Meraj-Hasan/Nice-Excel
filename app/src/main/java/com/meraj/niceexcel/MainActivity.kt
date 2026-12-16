@@ -1658,7 +1658,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
         rowCount += count
         // Batch updates use one render so Add 5/10 does not repeatedly rebuild the UI.
         // If filtering is active, the full render keeps row visibility consistent.
-        val fast = filterCriteria.isEmpty() && (filterColumn == null || filterText == null)
+        val fast = filterCriteria.isEmpty() && (filterColumn == null || filterText == null) && filterFillColor == null
         if (fast) {
             for (row in (oldCount + 1)..rowCount) {
                 // The add-row footer was removed; append after the last real grid row.
