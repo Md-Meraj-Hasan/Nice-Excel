@@ -27,7 +27,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
-          cache: npm
       - name: Build pinned HyperFormula runtime bundle
         run: npm install --no-audit --no-fund && npm run build:hyperformula && npm run test:hyperformula
       - name: Setup Java 17
