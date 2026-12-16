@@ -94,7 +94,14 @@ internal object NativePdfExporter {
                         val style = cellStyles[address]
                         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = style?.fillColor ?: android.graphics.Color.WHITE; this.style = Paint.Style.FILL }
                         canvas.drawRect(x, y, x + COL_WIDTH, y + ROW_HEIGHT, fillPaint)
-                        canvas.drawRect(x, y, x + COL_WIDTH, y + ROW_HEIGHT, borderPaint)
+                        val cellBorderPaint = Paint(borderPaint).apply {
+                            strokeWidth = when {
+                                style?.thickBorder == true -> 1.5f
+                                style?.border == true -> 0.9f
+                                else -> 0.6f
+                            }
+                        }
+                        canvas.drawRect(x, y, x + COL_WIDTH, y + ROW_HEIGHT, cellBorderPaint)
                         textPaint.color = style?.textColor ?: 0xFF17212B.toInt()
                         textPaint.textSize = (style?.fontSize ?: 9f).coerceIn(7f, 10f)
                         val typefaceStyle = (if (style?.bold == true) Typeface.BOLD else Typeface.NORMAL) or
