@@ -39,6 +39,8 @@ class MainActivity : Activity() {
     // OOXML merged ranges, keyed by worksheet name (e.g. A1:B3).
     private val mergedRangesBySheet = linkedMapOf<String, MutableList<String>>()
     private var reportingMetadata: String? = null
+    // Native validation rules are scoped to their worksheet and retained for this workbook session.
+    private val dataValidationRulesBySheet = linkedMapOf<String, MutableList<DataValidationRule>>()
     private var filterColumn: String? = null
     private var filterText: String? = null
     private val filterCriteria = linkedMapOf<String, String>()
@@ -2256,7 +2258,15 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
         }
     }
 
-    private fun putCell(address:String,value:String) {
+    private fun putCell(address:String,value:String): Boolean {
+        val validationError = dataValidationRulesBySheet[sheetName].orEmpty()
+            .filter { address in parseCellRange(it.range) }
+            .firstNotNullOfOrNull { it.validateValue(value) }
+        if (validationError != null) {
+            status.text = "$address: $validationError"
+            Toast.makeText(this, "$address: $validationError", Toast.LENGTH_LONG).show()
+            return false
+        }
         cachedExplicitLineCountsByRow = null
         clearFormulaSpillCache()
         workbookRevision.incrementAndGet()
@@ -2268,6 +2278,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
         undoHistory.getOrPut(sheetName) { mutableListOf() }.add(data.toMap())
         redoHistory.getOrPut(sheetName) { mutableListOf() }.clear()
         if (value.isEmpty()) data.remove(address) else data[address]=value
+        return true
     }
 
     /** Fill a destination range by detecting a numeric/text series or copying formulas with relative references. */
@@ -3284,52 +3295,49 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
             .setView(rangeInput)
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Next") { _, _ ->
-                val range = rangeInput.text.toString().trim().uppercase(Locale.ROOT)
+                val range = rangeInput.text.toString().trim().uppercase(Locale.ROOT).replace("$", "")
                 val cells = parseCellRange(range)
                 if (cells.isEmpty()) {
                     status.text = "Enter a valid range"
                     return@setPositiveButton
                 }
+                val parts = range.split(":")
+                val normalizedRange = if (parts.size == 1) "$range:$range" else range
                 AlertDialog.Builder(this).setTitle("Choose validation type")
                     .setItems(choices) { _, which ->
-                        if (which == 3) {
-                            val allowedInput = EditText(this).apply {
-                                hint = "Allowed values separated by commas"
-                                setSingleLine(true)
+                        fun installRule(type: DataValidationRule.Type, allowed: List<String> = emptyList()) {
+                            val rule = DataValidationRule(sheetName, normalizedRange, type, allowed)
+                            val definitionError = rule.validateDefinition()
+                            if (definitionError != null) {
+                                status.text = definitionError
+                                Toast.makeText(this, definitionError, Toast.LENGTH_LONG).show()
+                                return
                             }
-                            AlertDialog.Builder(this).setTitle("Allowed values")
-                                .setView(allowedInput)
+                            val invalid = cells.filter { address -> rule.validateValue(data[address].orEmpty()) != null }
+                            if (invalid.isNotEmpty()) {
+                                status.text = "Existing invalid cells: ${invalid.take(6).joinToString()}"
+                                Toast.makeText(this, status.text, Toast.LENGTH_LONG).show()
+                                return
+                            }
+                            val rules = dataValidationRulesBySheet.getOrPut(sheetName) { mutableListOf() }
+                            rules.removeAll { it.range.equals(normalizedRange, true) }
+                            rules.add(rule)
+                            status.text = "Validation rule saved for $sheetName!$normalizedRange"
+                        }
+                        if (which == 3) {
+                            val allowedInput = EditText(this).apply { hint = "Allowed values separated by commas"; setSingleLine(true) }
+                            AlertDialog.Builder(this).setTitle("Allowed values").setView(allowedInput)
                                 .setNegativeButton("Cancel", null)
-                                .setPositiveButton("Check") { _, _ ->
-                                    val allowed = allowedInput.text.toString().split(",")
-                                        .map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-                                    val invalid = cells.filter {
-                                        data[it].orEmpty().isNotBlank() && data[it].orEmpty() !in allowed
-                                    }
-                                    status.text = if (invalid.isEmpty()) {
-                                        "Validation passed for ${cells.size} cells"
-                                    } else {
-                                        "Invalid cells: ${invalid.take(6).joinToString()}"
-                                    }
+                                .setPositiveButton("Save rule") { _, _ ->
+                                    val allowed = allowedInput.text.toString().split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                                    installRule(DataValidationRule.Type.LIST, allowed)
                                 }.showProfessional()
                         } else {
-                            val invalid = cells.filter { address ->
-                                val value = data[address].orEmpty().trim()
-                                if (value.isEmpty() || value.startsWith("=")) false else when (which) {
-                                    0 -> value.toLongOrNull() == null
-                                    1 -> value.toDoubleOrNull() == null
-                                    else -> value.toDoubleOrNull() != null
-                                }
-                            }
-                            status.text = if (invalid.isEmpty()) {
-                                "Validation passed for ${cells.size} cells"
-                            } else {
-                                "Invalid cells: ${invalid.take(6).joinToString()}"
-                            }
+                            val type = when (which) { 0 -> DataValidationRule.Type.WHOLE; 1 -> DataValidationRule.Type.DECIMAL; else -> DataValidationRule.Type.TEXT }
+                            installRule(type)
                         }
                     }
-                    .setNegativeButton("Cancel", null)
-                    .showProfessional()
+                    .setNegativeButton("Cancel", null).showProfessional()
             }
             .showProfessional()
     }
