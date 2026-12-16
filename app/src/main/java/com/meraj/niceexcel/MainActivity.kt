@@ -187,7 +187,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
     // (fill, border, selection state) has not actually changed.
     private val appliedCellBackgrounds = java.util.WeakHashMap<TextView, String>()
     private val mergedOriginalTextSizes = java.util.WeakHashMap<TextView, Float>()
-    // Formula results are expensive (native POI evaluator); reuse them across style-only renders.
+    // Formula results are calculated by HyperFormula; reuse them across style-only renders.
     private val formulaDisplayCache = mutableMapOf<String, String>()
     // Array-formula result cells are cached separately; the workbook stores only the anchor formula.
     private val formulaSpillCache = mutableMapOf<String, String>()
