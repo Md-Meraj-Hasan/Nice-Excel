@@ -3642,12 +3642,12 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
         try {
             backgroundExecutor.execute {
                 try {
+                    val formulaResults = PoiFormulaBridge.evaluateAll(sheetSnapshot)
                     val displaySheets = sheetSnapshot.mapValues { (name, cells) ->
                         cells.toMutableMap().apply {
-                            val results = PoiFormulaBridge.evaluateAll(sheetSnapshot)
                             cells.forEach { (address, raw) ->
                                 if (raw.trimStart().startsWith("=")) {
-                                    val result = results["$name!$address"]
+                                    val result = formulaResults["$name!$address"]
                                     this[address] = result?.text
                                         ?: result?.number?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }
                                         ?: result?.error
