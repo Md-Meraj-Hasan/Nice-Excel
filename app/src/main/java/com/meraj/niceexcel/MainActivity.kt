@@ -2460,8 +2460,6 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
                 val lastSeedAddress = sourceCells.last()
                 val lastSeedPos = cellPosition(lastSeedAddress)
                 val lastSeedValue = sourceValues.last()
-                undoHistory.getOrPut(sheetName) { mutableListOf() }.add(data.toMap())
-                redoHistory.getOrPut(sheetName) { mutableListOf() }.clear()
                 orderedTargets.forEachIndexed { index, pair ->
                     val (pos, address) = pair
                     if (address in sourceSet) return@forEachIndexed
