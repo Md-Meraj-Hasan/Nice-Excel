@@ -697,6 +697,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
                 "Unmerge selected range…" to { unmergeCellsDialog() },
                 "AI Auto Fill…" to { autoFillDialog() },
                 "Table tools…" to { tableMenu() },
+                "Insert symbol…" to { insertSymbolMenu() }
             )
             "Format" -> listOf(
                 "Format cells…" to { formattingMenu() },
@@ -742,7 +743,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
             "New workbook" to "＋ New", "Open workbook…" to "Open", "Save" to "Save", "Save As…" to "Save As",
             "Export CSV…" to "CSV", "Export PDF…" to "PDF", "Undo" to "↶ Undo", "Redo" to "↷ Redo", "Copy selected cell" to "Copy",
             "Clear selected cell" to "Clear", "Cell formatting…" to "Format", "Paste range from clipboard" to "Paste Range",
-            "Find / Replace…" to "Find", "Table tools…" to "Table",
+            "Find / Replace…" to "Find", "Table tools…" to "Table", "Insert symbol…" to "Ω Symbols",
             "Merge Top to Bottom" to "Merge ↓", "Merge Left to Right" to "Merge →",
             "Unmerge selected range…" to "Unmerge",
             "Format cells…" to "Cells", "Range formatting…" to "Range", "Font size…" to "Size", "Text alignment…" to "Align",
@@ -2396,6 +2397,28 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
 
     private fun formatAutoFillNumber(value: Double): String =
         if (value.isFinite() && value == kotlin.math.floor(value)) value.toLong().toString() else value.toString()
+
+    private fun insertSymbolMenu() {
+        val symbols = arrayOf(
+            "©", "®", "™", "°", "±", "×", "÷", "≠", "≤", "≥", "≈", "∞",
+            "π", "√", "∑", "∆", "µ", "Ω", "α", "β", "γ", "δ", "λ", "θ",
+            "€", "£", "¥", "₹", "$", "¢", "₩", "₽",
+            "←", "↑", "→", "↓", "↔", "⇒", "⇐", "✓", "✔", "✕", "★", "☆",
+            "•", "…", "—", "–", "§", "¶", "†", "‡", "‰", "℃", "℉"
+        )
+        AlertDialog.Builder(this).setTitle("Insert symbol into $sheetName!$selected")
+            .setItems(symbols) { _, which ->
+                val symbol = symbols[which]
+                val updated = data[selected].orEmpty() + symbol
+                putCell(selected, updated)
+                formula.setText(updated)
+                refreshEditedCellColumn(selected)
+                scheduleFormulaRecalculation(setOf("$sheetName!$selected"))
+                status.text = "Inserted symbol $symbol into $sheetName!$selected"
+            }
+            .setNegativeButton("Cancel", null)
+            .showProfessional()
+    }
 
     private fun formulaPickerMenu() {
         val formulas = arrayOf("SUM", "AVERAGE", "COUNT", "COUNTA", "MAX", "MIN", "MEDIAN", "PRODUCT", "IF", "IFERROR", "IFNA", "AND", "OR", "ROUND", "ROUNDUP", "ROUNDDOWN", "ABS", "SQRT", "POWER", "SUMIF", "SUMIFS", "COUNTIF", "COUNTIFS", "AVERAGEIF", "AVERAGEIFS", "MINIFS", "MAXIFS", "CONCAT", "CONCATENATE", "XLOOKUP", "VLOOKUP", "HLOOKUP", "LOOKUP", "INDEX", "MATCH", "CHOOSE", "OFFSET", "INDIRECT", "LEFT", "RIGHT", "MID", "LEN", "TRIM", "UPPER", "LOWER", "PROPER", "TODAY", "NOW", "DATE", "YEAR", "MONTH", "DAY")
