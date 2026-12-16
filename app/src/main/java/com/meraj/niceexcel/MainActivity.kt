@@ -41,6 +41,57 @@ class MainActivity : Activity() {
     private var reportingMetadata: String? = null
     // Native validation rules are scoped to their worksheet and retained for this workbook session.
     private val dataValidationRulesBySheet = linkedMapOf<String, MutableList<DataValidationRule>>()
+
+    /** Keep app-owned validation rules inside the existing hidden XLSX metadata sheet. */
+    private fun workbookMetadataForSave(): String? {
+        if (dataValidationRulesBySheet.isEmpty()) return reportingMetadata
+        val root = org.json.JSONObject()
+            .put("_niceExcelAppMetadataVersion", 1)
+            .put("originalReportingMetadata", reportingMetadata ?: org.json.JSONObject.NULL)
+        val rules = org.json.JSONArray()
+        dataValidationRulesBySheet.forEach { (sheet, entries) ->
+            entries.forEach { rule ->
+                rules.put(org.json.JSONObject()
+                    .put("sheet", sheet)
+                    .put("range", rule.range)
+                    .put("type", rule.type.name)
+                    .put("allowedValues", org.json.JSONArray(rule.allowedValues))
+                    .put("minimum", rule.minimum ?: org.json.JSONObject.NULL)
+                    .put("maximum", rule.maximum ?: org.json.JSONObject.NULL))
+            }
+        }
+        root.put("dataValidationRules", rules)
+        return root.toString()
+    }
+
+    /** Decode our metadata envelope while leaving third-party/legacy metadata untouched. */
+    private fun restoreWorkbookMetadata(raw: String?) {
+        dataValidationRulesBySheet.clear()
+        reportingMetadata = raw
+        if (raw.isNullOrBlank()) return
+        try {
+            val root = org.json.JSONObject(raw)
+            if (root.optInt("_niceExcelAppMetadataVersion", -1) != 1) return
+            reportingMetadata = if (root.isNull("originalReportingMetadata")) null else root.optString("originalReportingMetadata", null)
+            val rules = root.optJSONArray("dataValidationRules") ?: return
+            for (i in 0 until rules.length()) {
+                val item = rules.optJSONObject(i) ?: continue
+                val sheet = item.optString("sheet")
+                val range = item.optString("range").uppercase(Locale.ROOT)
+                val type = runCatching { DataValidationRule.Type.valueOf(item.optString("type")) }.getOrNull() ?: continue
+                val valuesJson = item.optJSONArray("allowedValues") ?: org.json.JSONArray()
+                val values = (0 until valuesJson.length()).mapNotNull { valuesJson.optString(it).takeIf(String::isNotBlank) }
+                val minimum = if (item.isNull("minimum")) null else item.optDouble("minimum").takeIf(Double::isFinite)
+                val maximum = if (item.isNull("maximum")) null else item.optDouble("maximum").takeIf(Double::isFinite)
+                val rule = DataValidationRule(sheet, range, type, values, minimum, maximum)
+                if (sheets.containsKey(sheet) && rule.validateDefinition() == null) {
+                    dataValidationRulesBySheet.getOrPut(sheet) { mutableListOf() }.add(rule)
+                }
+            }
+        } catch (_: Exception) {
+            // An unrelated legacy reportingMetadata value must remain preserved.
+        }
+    }
     private var filterColumn: String? = null
     private var filterText: String? = null
     private val filterCriteria = linkedMapOf<String, String>()
@@ -319,7 +370,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
             styles.clear(); styles.putAll(restored.styles)
             mergedRangesBySheet.clear()
             restored.mergedRanges.forEach { (name, ranges) -> mergedRangesBySheet[name] = ranges.toMutableList() }
-            reportingMetadata = restored.reportingMetadata
+            restoreWorkbookMetadata(restored.reportingMetadata)
             sheetName = getPreferences(MODE_PRIVATE).getString("last_session_sheet", null)
                 ?.takeIf { restored.sheets.containsKey(it) } ?: restored.sheets.keys.first()
             selected = getPreferences(MODE_PRIVATE).getString("last_session_cell", "A1") ?: "A1"
@@ -349,7 +400,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
             val snapshotMerges = mergedRangesBySheet.mapValues { it.value.toList() }
             val temp = java.io.File(filesDir, "niceexcel_last_session.tmp")
             java.io.FileOutputStream(temp).use { output ->
-                XlsxCodec.write(output, snapshotSheets, snapshotStyles, reportingMetadata, snapshotMerges)
+                XlsxCodec.write(output, snapshotSheets, snapshotStyles, workbookMetadataForSave(), snapshotMerges)
                 output.fd.sync()
             }
             val target = lastWorkbookFile()
@@ -847,6 +898,21 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
                 return
             }
 
+            // Validate the complete paste before changing any cell, so a rejected paste is atomic.
+            val rejected = rows.flatMapIndexed { ri, row ->
+                row.mapIndexedNotNull { ci, value ->
+                    val address = "${colName(startCol + ci)}${startRow + ri}"
+                    val error = dataValidationRulesBySheet[sheetName].orEmpty()
+                        .filter { address in parseCellRange(it.range) }
+                        .firstNotNullOfOrNull { it.validateValue(value) }
+                    if (error == null) null else "$address: $error"
+                }
+            }
+            if (rejected.isNotEmpty()) {
+                status.text = "Paste rejected • ${rejected.take(4).joinToString("; ")}"
+                Toast.makeText(this, status.text, Toast.LENGTH_LONG).show()
+                return
+            }
             // Keep one undo snapshot before making any changes.
             formulaDisplayCache.clear()
             undoHistory.getOrPut(sheetName) { mutableListOf() }.add(data.toMap())
@@ -894,7 +960,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
             .setMessage("Create a blank workbook? Current unsaved changes will be cleared.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Create") { _, _ ->
-                sheets.clear(); styles.clear(); formulaDisplayCache.clear(); clearFormulaSpillCache(); columnWidthsBySheet.clear()
+                sheets.clear(); styles.clear(); dataValidationRulesBySheet.clear(); reportingMetadata = null; formulaDisplayCache.clear(); clearFormulaSpillCache(); columnWidthsBySheet.clear()
                 sheetName = "Sheet1"; selected = "A1"; rowCount = 50
                 sheets["Sheet1"] = mutableMapOf(); styles["Sheet1"] = mutableMapOf()
                 sheets["Sheet2"] = mutableMapOf(); styles["Sheet2"] = mutableMapOf()
@@ -3689,7 +3755,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
             cellStyles.mapValues { (_, style) -> style.copy() }
         }
         val mergeSnapshot = mergedRangesBySheet.mapValues { (_, ranges) -> ranges.toList() }
-        val metadataSnapshot = reportingMetadata
+        val metadataSnapshot = workbookMetadataForSave()
 
         try {
             backgroundExecutor.execute {
@@ -3867,7 +3933,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
                 mergedRangesBySheet.clear()
                 loaded.mergedRanges.forEach { (name, ranges) -> mergedRangesBySheet[name] = ranges.toMutableList() }
                 formulaDisplayCache.clear()
-                reportingMetadata = loaded.reportingMetadata
+                restoreWorkbookMetadata(loaded.reportingMetadata)
                 val lastCellRow = sheets.values.flatMap { it.keys }.mapNotNull { Regex("[A-Z]+([0-9]+)").matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() }.maxOrNull() ?: 50
                 val lastMergeRow = mergedRangesBySheet.values.flatten().flatMap { it.split(":") }.mapNotNull { Regex("[A-Z]+([0-9]+)").matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() }.maxOrNull() ?: 50
                 rowCount = max(50, max(lastCellRow, lastMergeRow))
