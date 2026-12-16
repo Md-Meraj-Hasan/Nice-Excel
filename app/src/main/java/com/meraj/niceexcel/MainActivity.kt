@@ -2460,7 +2460,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
         val previous = stack.removeAt(stack.lastIndex)
         data.clear(); data.putAll(previous)
         formulaDisplayCache.clear()
-        render(); formula.setText(data[selected].orEmpty()); status.text = "Undo complete"
+        render(); formula.setText(data[selected].orEmpty()); scheduleFormulaRecalculation(); status.text = "Undo complete"
     }
     private fun redo() {
         val stack = redoHistory.getOrPut(sheetName) { mutableListOf() }
@@ -2469,7 +2469,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
         val next = stack.removeAt(stack.lastIndex)
         data.clear(); data.putAll(next)
         formulaDisplayCache.clear()
-        render(); formula.setText(data[selected].orEmpty()); status.text = "Redo complete"
+        render(); formula.setText(data[selected].orEmpty()); scheduleFormulaRecalculation(); status.text = "Redo complete"
     }
     private fun findReplaceMenu() {
         val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(20),dp(8),dp(20),0) }
@@ -2484,8 +2484,12 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
                     data.toMap().forEach { (address,value) ->
                         if(value.contains(q,true)) { data[address]=value.replace(q,replace.text.toString(),ignoreCase=true); changed++ }
                     }
-                    if (changed > 0) formulaDisplayCache.clear()
-                    render(); formula.setText(data[selected].orEmpty()); status.text="Replaced in $changed cell(s)"
+                    if (changed > 0) {
+                        formulaDisplayCache.clear()
+                        render()
+                        scheduleFormulaRecalculation()
+                    } else render()
+                    formula.setText(data[selected].orEmpty()); status.text="Replaced in $changed cell(s)"
                 } else status.text="Enter text to find"
             }.setNeutralButton("Find next") { _,_ ->
                 val q=find.text.toString()
