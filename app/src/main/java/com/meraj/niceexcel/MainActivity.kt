@@ -3368,7 +3368,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
             status.text = error
             return
         }
-        val normalized = rule.copy(id = rule.id.ifBlank { "cf-" + System.currentTimeMillis() }, range = rule.range.uppercase(Locale.ROOT))
+        val normalized = rule.copy(id = rule.id.ifBlank { "cf-" + System.currentTimeMillis() }, range = rule.range.uppercase(Locale.ROOT), fillColor = rule.fillColor ?: "#FFF2CC", fontColor = rule.fontColor ?: "#7F6000")
         val rules = conditionalFormattingRulesBySheet.getOrPut(sheetName) { mutableListOf() }
         rules.removeAll { it.range.equals(normalized.range, true) && it.type == normalized.type && it.operator == normalized.operator }
         rules.add(normalized)
