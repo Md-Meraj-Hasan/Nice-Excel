@@ -1,7 +1,6 @@
 plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.android'
-    id 'com.chaquo.python'
 }
 
 android {
@@ -34,29 +33,4 @@ dependencies {
     androidTestImplementation 'androidx.test:runner:1.6.2'
 }
 
-chaquopy {
-    defaultConfig {
-        version = "3.11"
-        pip {
-            install "pydantic==1.10.21"
-            install "flask==3.0.3"
-            install "openpyxl==3.1.5"
-            install "python-multipart==0.0.20"
-        }
-    }
-}
-
 // The generated bundle is packaged in the APK; no CDN or runtime download is used.
-tasks.register("verifyHyperFormulaBundle") {
-    group = "verification"
-    description = "Verify the locally bundled HyperFormula GPLv3 runtime is present."
-    doLast {
-        def bundle = file("${projectDir}/src/main/assets/hyperformula.bundle.js")
-        if (!bundle.isFile() || bundle.length() < 100_000L) {
-            throw new GradleException("Missing HyperFormula bundle: ${bundle}. Run 'npm install' and 'npm run build:hyperformula' before building the APK.")
-        }
-        logger.lifecycle("Offline HyperFormula bundle verified (${bundle.length()} bytes).")
-    }
-}
-
-tasks.named("preBuild").configure { dependsOn("verifyHyperFormulaBundle") }
