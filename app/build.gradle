@@ -25,7 +25,6 @@ android {
 }
 
 dependencies {
-    // Guarded fallback when the isolated HyperFormula runtime is unavailable.
     implementation 'org.apache.poi:poi:5.4.1'
     implementation 'org.apache.poi:poi-ooxml:5.4.1'
     testImplementation 'junit:junit:4.13.2'
@@ -33,4 +32,3 @@ dependencies {
     androidTestImplementation 'androidx.test:runner:1.6.2'
 }
 
-// The generated bundle is packaged in the APK; no CDN or runtime download is used.
