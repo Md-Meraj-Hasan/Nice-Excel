@@ -3896,6 +3896,8 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
                     .ifBlank { "Imported" }.take(31)
                 sheets.clear()
                 styles.clear()
+                dataValidationRulesBySheet.clear()
+                reportingMetadata = null
                 mergedRangesBySheet.clear()
                 undoHistory.clear()
                 redoHistory.clear()
