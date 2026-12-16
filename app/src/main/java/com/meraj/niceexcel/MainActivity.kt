@@ -41,10 +41,11 @@ class MainActivity : Activity() {
     private var reportingMetadata: String? = null
     // Native validation rules are scoped to their worksheet and retained for this workbook session.
     private val dataValidationRulesBySheet = linkedMapOf<String, MutableList<DataValidationRule>>()
+    private val conditionalFormattingRulesBySheet = linkedMapOf<String, MutableList<ConditionalFormatRule>>()
 
     /** Keep app-owned validation rules inside the existing hidden XLSX metadata sheet. */
     private fun workbookMetadataForSave(): String? {
-        if (dataValidationRulesBySheet.isEmpty()) return reportingMetadata
+        if (dataValidationRulesBySheet.isEmpty() && conditionalFormattingRulesBySheet.isEmpty()) return reportingMetadata
         val root = org.json.JSONObject()
             .put("_niceExcelAppMetadataVersion", 1)
             .put("originalReportingMetadata", reportingMetadata ?: org.json.JSONObject.NULL)
@@ -61,19 +62,25 @@ class MainActivity : Activity() {
             }
         }
         root.put("dataValidationRules", rules)
+        val conditionalRules = org.json.JSONArray()
+        conditionalFormattingRulesBySheet.forEach { (sheet, entries) -> entries.forEach { rule ->
+            conditionalRules.put(org.json.JSONObject().put("sheet", sheet).put("id", rule.id).put("type", rule.type).put("range", rule.range).put("operator", rule.operator).put("value", rule.value ?: org.json.JSONObject.NULL).put("value2", rule.value2 ?: org.json.JSONObject.NULL).put("text", rule.text).put("fillColor", rule.fillColor ?: org.json.JSONObject.NULL).put("fontColor", rule.fontColor ?: org.json.JSONObject.NULL).put("stopIfTrue", rule.stopIfTrue))
+        } }
+        root.put("conditionalFormattingRules", conditionalRules)
         return root.toString()
     }
 
     /** Decode our metadata envelope while leaving third-party/legacy metadata untouched. */
     private fun restoreWorkbookMetadata(raw: String?) {
         dataValidationRulesBySheet.clear()
+        conditionalFormattingRulesBySheet.clear()
         reportingMetadata = raw
         if (raw.isNullOrBlank()) return
         try {
             val root = org.json.JSONObject(raw)
             if (root.optInt("_niceExcelAppMetadataVersion", -1) != 1) return
             reportingMetadata = if (root.isNull("originalReportingMetadata")) null else root.optString("originalReportingMetadata", null)
-            val rules = root.optJSONArray("dataValidationRules") ?: return
+            val rules = root.optJSONArray("dataValidationRules") ?: org.json.JSONArray()
             for (i in 0 until rules.length()) {
                 val item = rules.optJSONObject(i) ?: continue
                 val sheet = item.optString("sheet")
@@ -87,6 +94,14 @@ class MainActivity : Activity() {
                 if (sheets.containsKey(sheet) && rule.validateDefinition() == null) {
                     dataValidationRulesBySheet.getOrPut(sheet) { mutableListOf() }.add(rule)
                 }
+            }
+            val conditionalRules = root.optJSONArray("conditionalFormattingRules") ?: org.json.JSONArray()
+            for (i in 0 until conditionalRules.length()) {
+                val item = conditionalRules.optJSONObject(i) ?: continue
+                val sheet = item.optString("sheet")
+                fun nullable(name: String): String? = if (item.isNull(name)) null else item.optString(name).takeIf(String::isNotBlank)
+                val rule = ConditionalFormatRule(id = item.optString("id"), type = item.optString("type"), range = item.optString("range").uppercase(Locale.ROOT), operator = item.optString("operator", "greaterThan"), value = nullable("value"), value2 = nullable("value2"), text = item.optString("text"), fillColor = nullable("fillColor"), fontColor = nullable("fontColor"), stopIfTrue = item.optBoolean("stopIfTrue", false))
+                if (sheets.containsKey(sheet) && ConditionalFormatting.validate(rule) == null) conditionalFormattingRulesBySheet.getOrPut(sheet) { mutableListOf() }.add(rule)
             }
         } catch (_: Exception) {
             // An unrelated legacy reportingMetadata value must remain preserved.
@@ -995,7 +1010,8 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
             }
             view.text = text
             val st = sheetStyles[address]
-            view.setTextColor(themedCellTextColor(st?.textColor ?: Color.rgb(24, 32, 39)))
+            val conditionalFont = conditionalStyleFor(address).second
+            view.setTextColor(themedCellTextColor(conditionalFont ?: st?.textColor ?: Color.rgb(24, 32, 39)))
             view.textSize = st?.fontSize ?: 13f
             view.typeface = Typeface.create(
                 Typeface.DEFAULT,
@@ -1495,6 +1511,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
         if (longestLineLength(editedText) * 7 + 18 > currentWidth) return false
         val editedView = cellViews[address] ?: return false
         editedView.text = editedText
+        conditionalFormattingRulesBySheet[sheetName].orEmpty().forEach { rule -> parseCellRange(rule.range).forEach { a -> cellViews[a]?.let { applyCellBackground(it, a, false); it.setTextColor(themedCellTextColor(conditionalStyleFor(a).second ?: sheetStyles[a]?.textColor ?: Color.rgb(24,32,39))) } } }
         var requiresLayout = false
         // Re-evaluate formula cells in-place so simple dependencies stay current without
         // destroying/recreating every cell view after each Enter key press.
@@ -1624,7 +1641,8 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
             gravity = if (header || key == null) Gravity.CENTER else Gravity.CENTER_VERTICAL or Gravity.START
             setPadding(dp(3), 0, dp(3), 0)
             val st = if (key != null) sheetStyles[key] else null
-            setTextColor(if (header) { if (darkMode) Color.WHITE else dayPalettes[dayPaletteIndex.coerceIn(dayPalettes.indices)].ink } else themedCellTextColor(st?.textColor ?: Color.rgb(24,32,39)))
+            val conditionalFont = key?.let { conditionalStyleFor(it).second }
+            setTextColor(if (header) { if (darkMode) Color.WHITE else dayPalettes[dayPaletteIndex.coerceIn(dayPalettes.indices)].ink } else themedCellTextColor(conditionalFont ?: st?.textColor ?: Color.rgb(24,32,39)))
             textSize = st?.fontSize ?: 13f
             typeface = Typeface.create(Typeface.DEFAULT, (if (st?.bold == true || header) Typeface.BOLD else Typeface.NORMAL) or (if (st?.italic == true) Typeface.ITALIC else Typeface.NORMAL))
             paint.isUnderlineText = st?.underline == true
@@ -1800,6 +1818,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
         val fill = when {
             header -> if (darkMode) Color.rgb(24, 34, 50) else dayPalettes[dayPaletteIndex.coerceIn(dayPalettes.indices)].light
             isSelected -> if (darkMode) dayPalettes[dayPaletteIndex.coerceIn(dayPalettes.indices)].primary else dayPalettes[dayPaletteIndex.coerceIn(dayPalettes.indices)].highlight
+            address != null && conditionalStyleFor(address).first != null -> conditionalStyleFor(address).first!!
             st != null -> if (darkMode && st.fillColor == Color.WHITE) Color.BLACK else st.fillColor
             else -> themedSurface(Color.WHITE)
         }
@@ -1821,6 +1840,23 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
             setStroke(strokeWidth, strokeColor)
         }
         appliedCellBackgrounds[view] = signature
+    }
+
+    private fun conditionalRuleMatches(rule: ConditionalFormatRule, address: String): Boolean {
+        val cells = parseCellRange(rule.range)
+        if (address !in cells) return false
+        val key = data[address]?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val duplicates = ConditionalFormatting.duplicateCounts(cells.map { data[it] })
+        return ConditionalFormatting.matches(rule, data[address], duplicates[key] ?: 0)
+    }
+
+    private fun conditionalStyleFor(address: String): Pair<Int?, Int?> {
+        for (rule in conditionalFormattingRulesBySheet[sheetName].orEmpty().asReversed()) {
+            if (!conditionalRuleMatches(rule, address)) continue
+            fun colour(value: String?): Int? = value?.removePrefix("#")?.let { runCatching { Color.parseColor("#" + it) }.getOrNull() }
+            return colour(rule.fillColor) to colour(rule.fontColor)
+        }
+        return null to null
     }
 
     private fun selectColumn(column: Int) {
@@ -3332,22 +3368,13 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
             status.text = error
             return
         }
-        val values = cells.map { data[it] }
-        val counts = ConditionalFormatting.duplicateCounts(values)
-        var changed = 0
-        cells.forEachIndexed { index, address ->
-            val value = values[index]
-            val key = value?.trim()?.lowercase(Locale.ROOT).orEmpty()
-            if (ConditionalFormatting.matches(rule, value, counts[key] ?: 0)) {
-                styleFor(address).apply {
-                    fillColor = 0xFFFFF2CC.toInt()
-                    textColor = 0xFF7F6000.toInt()
-                }
-                changed++
-            }
-        }
+        val normalized = rule.copy(id = rule.id.ifBlank { "cf-" + System.currentTimeMillis() }, range = rule.range.uppercase(Locale.ROOT))
+        val rules = conditionalFormattingRulesBySheet.getOrPut(sheetName) { mutableListOf() }
+        rules.removeAll { it.range.equals(normalized.range, true) && it.type == normalized.type && it.operator == normalized.operator }
+        rules.add(normalized)
+        val changed = cells.count { conditionalRuleMatches(normalized, it) }
         render()
-        status.text = "Conditional formatting applied to $changed cell(s)"
+        status.text = "Conditional formatting rule saved • $changed matching cell(s)"
     }
 
     private fun dataValidationMenu() {
