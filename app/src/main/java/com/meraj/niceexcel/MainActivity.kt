@@ -714,7 +714,6 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
                 "Workbook data range info" to { val used = usedRange(); status.text = "Used range: A1:${colName(used.second)}${used.first}" }
             )
             "Advanced" -> listOf(
-                "Open Full Advanced Tools (Web)" to { startActivity(Intent(this, FlaskActivity::class.java)) },
                 "Conditional Formatting…" to { conditionalFormattingMenu() },
                 "Data Validation…" to { dataValidationMenu() },
                 "Data Cleaning…" to { dataCleaningMenu() },
@@ -746,7 +745,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
             "Format cells…" to "Cells", "Range formatting…" to "Range", "Font size…" to "Size", "Text alignment…" to "Align",
             "Number format…" to "Number", "Selected row: Single / Double line…" to "↵ Wrap", "Table styles…" to "Styles",
             "Sort column A → Z" to "Sort A→Z", "Filter column…" to "Filter", "Clear filter" to "Clear filter", "Find / Replace…" to "Find",
-            "Workbook data range info" to "Range info", "Open Full Advanced Tools (Web)" to "Full Tools", "Conditional Formatting…" to "Conditional", "Data Validation…" to "Validation", "Data Cleaning…" to "Clean Data", "Filter by Cell Colour" to "Filter Colour", "Clear Advanced Filters" to "Clear Filters", "Pivot Summary…" to "Pivot", "Dashboard Builder…" to "Dashboard", "Insert function…" to "ƒx Insert", "Formula help" to "ƒx Help",
+            "Workbook data range info" to "Range info", "Conditional Formatting…" to "Conditional", "Data Validation…" to "Validation", "Data Cleaning…" to "Clean Data", "Filter by Cell Colour" to "Filter Colour", "Clear Advanced Filters" to "Clear Filters", "Pivot Summary…" to "Pivot", "Dashboard Builder…" to "Dashboard", "Insert function…" to "ƒx Insert", "Formula help" to "ƒx Help",
             "Workbook info" to "Info", "Refresh current sheet formulas" to "↻ Refresh"
         )
         items.forEach { item ->
@@ -2119,70 +2118,34 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
         try {
             backgroundExecutor.execute {
                 val results = linkedMapOf<String, Pair<String, String>>()
-                val hyperFormulaCalculation = runCatching {
-                    HyperFormulaServiceClient.recalculateSnapshot(
-                        this@MainActivity, allSheetsSnapshot, formulas
-                    )
+                val poiCalculation = runCatching {
+                    PoiFormulaBridge.evaluateAll(allSheetsSnapshot)
                 }.onFailure { failure ->
-                    Log.e("NiceExcel-Formula", "HYPERFORMULA_RUNTIME_FAILURE: no alternate formula engine will be used", failure)
-                }.getOrNull()
-
-                fun canonicalFormulaResultMap(source: Map<String, String>): Map<String, String> {
-                    val normalized = linkedMapOf<String, String>()
-                    source.forEach { (rawKey, value) ->
-                        val separator = rawKey.lastIndexOf('!')
-                        val key = if (separator > 0 && separator < rawKey.lastIndex) {
-                            rawKey.substring(0, separator + 1) +
-                                rawKey.substring(separator + 1).uppercase(Locale.US)
-                        } else rawKey
-                        if (normalized.put(key, value) != null) {
-                            Log.w("NiceExcel-Formula", "HYPERFORMULA_DUPLICATE_NORMALIZED_KEY raw=$rawKey normalized=$key")
-                        }
-                    }
-                    return normalized
-                }
-
-                val rawResults = hyperFormulaCalculation?.formulaResults.orEmpty()
-                val spillResults = canonicalFormulaResultMap(hyperFormulaCalculation?.spillResults.orEmpty())
-                val formulaResults = canonicalFormulaResultMap(rawResults)
-                val requestedKeys = formulas.map { (name, address, _) -> "$name!${address.uppercase(Locale.US)}" }
-                val missingKeys = requestedKeys.filterNot { formulaResults.containsKey(it) }
-                Log.i(
-                    "NiceExcel-Formula",
-                    "HYPERFORMULA_ONLY_RESULT requested=${requestedKeys.size}, returned=${formulaResults.size}, missing=${missingKeys.size}, errors=${requestedKeys.count { formulaResults[it]?.startsWith("#") == true }}"
-                )
-                if (missingKeys.isNotEmpty()) {
-                    Log.e("NiceExcel-Formula", "HYPERFORMULA_ONLY_MISSING cells=${missingKeys.take(40).joinToString(",")}")
-                }
+                    Log.e("NiceExcel-Formula", "NATIVE_POI_ENGINE_FAILURE", failure)
+                }.getOrDefault(emptyMap())
 
                 formulas.forEach { (formulaSheet, address, raw) ->
                     if (jobId != formulaRecalcJobId.get() || isFinishing || isDestroyed) return@forEach
                     val st = stylesSnapshot[formulaSheet]?.get(address)
                     val cacheKey = "$formulaSheet|$address|$raw|${st?.numberFormat ?: "General"}"
                     val formulaKey = "$formulaSheet!${address.uppercase(Locale.US)}"
-                    val hyperFormulaValue = formulaResults[formulaKey]
-                    if (hyperFormulaValue == null) {
-                        // A missing engine response is not an Excel formula error.
-                        // Keep the last successful cached value (if any) instead of
-                        // replacing it with a synthetic #ENGINE! result that can make
-                        // workbook status/check columns report a false failure.
+                    val value = poiCalculation[formulaKey]
+                    if (value == null) {
                         Log.w(
                             "NiceExcel-Formula",
-                            "HYPERFORMULA_RESULT_MISSING sheet=$formulaSheet cell=$address formula=${raw.take(180)} retainingLastKnownValue=true"
+                            "NATIVE_POI_RESULT_MISSING sheet=$formulaSheet cell=$address formula=${raw.take(180)} retainingLastKnownValue=true"
                         )
                         return@forEach
                     }
-                    val number = hyperFormulaValue.toDoubleOrNull()
-                    val rendered = if (number != null) {
-                        formatNumber(number, st?.numberFormat ?: "General", hyperFormulaValue)
-                    } else {
-                        // Genuine HyperFormula values, including Excel errors such as
-                        // #DIV/0! and #VALUE!, must pass through unchanged.
-                        hyperFormulaValue
+                    val rendered = when {
+                        value.number != null -> formatNumber(value.number, st?.numberFormat ?: "General", value.number.toString())
+                        value.text != null -> value.text
+                        value.error != null -> value.error
+                        else -> return@forEach
                     }
                     Log.i(
                         "NiceExcel-Formula",
-                        "FORMULA_VALUE sheet=$formulaSheet cell=$address source=HYPERFORMULA formula=${raw.take(180)} result=${rendered.take(180)}"
+                        "FORMULA_VALUE sheet=$formulaSheet cell=$address source=APACHE_POI formula=${raw.take(180)} result=${rendered.take(180)}"
                     )
                     results["$formulaSheet!$address"] = cacheKey to rendered
                 }
@@ -2204,22 +2167,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
                         formulaDisplayCache[result.first] = result.second
                         if (formulaSheet == sheetName) cellViews[address]?.text = result.second
                     }
-                    if (hyperFormulaCalculation != null) {
-                        // Replace spill cache only after a successful engine response.
-                        // A runtime failure must not erase previously calculated FILTER cells.
-                        val oldSpillKeys = formulaSpillCache.keys.toList()
-                        formulaSpillCache.clear()
-                        formulaSpillCache.putAll(spillResults)
-                        (oldSpillKeys + formulaSpillCache.keys).toSet().forEach { spillKey ->
-                            val splitAt = spillKey.lastIndexOf('!')
-                            if (splitAt <= 0) return@forEach
-                            val spillSheet = spillKey.substring(0, splitAt)
-                            val spillAddress = spillKey.substring(splitAt + 1)
-                            if (spillSheet == sheetName && data[spillAddress].isNullOrEmpty()) {
-                                cellViews[spillAddress]?.text = formulaSpillCache[spillKey].orEmpty()
-                            }
-                        }
-                    }
+
                 }
             }
         } catch (_: RejectedExecutionException) {
