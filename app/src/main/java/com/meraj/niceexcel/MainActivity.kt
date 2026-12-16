@@ -696,7 +696,8 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
                 "Merge Left to Right" to { mergeCellsDialog(vertical = false) },
                 "Unmerge selected range…" to { unmergeCellsDialog() },
                 "AI Auto Fill…" to { autoFillDialog() },
-                "Table tools…" to { tableMenu() }
+                "Table tools…" to { tableMenu() },
+                "Insert chart…" to { chartMenu() }
             )
             "Format" -> listOf(
                 "Format cells…" to { formattingMenu() },
@@ -709,6 +710,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
             )
             "Data" -> listOf(
                 "Sort column A → Z" to { sortColumn() },
+                "Sort column Z → A" to { sortColumn(descending = true) },
                 "Filter column…" to { filterMenu() },
                 "Clear filter" to { filterColumn = null; filterText = null; filterCriteria.clear(); refreshFilterVisibility() },
                 "Find / Replace…" to { findReplaceMenu() },
@@ -721,9 +723,10 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
                 "Filter by Cell Colour" to { filterByCellColour() },
                 "Clear Advanced Filters" to { clearAdvancedFilters() },
                 "Pivot Summary…" to { pivotSummaryMenu(false) },
-                "Dashboard Builder…" to { pivotSummaryMenu(true) }
+                "Dashboard Builder…" to { pivotSummaryMenu(true) },
+                "Formula dependencies…" to { formulaDependenciesMenu() }
             )
-            "Formula" -> listOf("Insert function…" to { formulaPickerMenu() }, "Formula help" to { formulaHelp() }, "Formula examples" to { formulaHelp() })
+            "Formula" -> listOf("Insert function…" to { formulaPickerMenu() }, "Formula dependencies…" to { formulaDependenciesMenu() }, "Formula help" to { formulaHelp() }, "Formula examples" to { formulaHelp() })
             "View" -> buildList {
                 add("Choose Colour • ${dayPalettes[dayPaletteIndex].name}" to { chooseDayPalette() })
                 add(if (darkMode) "Switch to Day Theme" to { toggleDarkTheme() } else "Switch to Black Theme" to { toggleDarkTheme() })
@@ -745,8 +748,8 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
             "Unmerge selected range…" to "Unmerge",
             "Format cells…" to "Cells", "Range formatting…" to "Range", "Font size…" to "Size", "Text alignment…" to "Align",
             "Number format…" to "Number", "Selected row: Single / Double line…" to "↵ Wrap", "Table styles…" to "Styles",
-            "Sort column A → Z" to "Sort A→Z", "Filter column…" to "Filter", "Clear filter" to "Clear filter", "Find / Replace…" to "Find",
-            "Workbook data range info" to "Range info", "Conditional Formatting…" to "Conditional", "Data Validation…" to "Validation", "Data Cleaning…" to "Clean Data", "Filter by Cell Colour" to "Filter Colour", "Clear Advanced Filters" to "Clear Filters", "Pivot Summary…" to "Pivot", "Dashboard Builder…" to "Dashboard", "Insert function…" to "ƒx Insert", "Formula help" to "ƒx Help",
+            "Sort column A → Z" to "Sort A→Z", "Sort column Z → A" to "Sort Z→A", "Filter column…" to "Filter", "Clear filter" to "Clear filter", "Find / Replace…" to "Find",
+            "Workbook data range info" to "Range info", "Conditional Formatting…" to "Conditional", "Data Validation…" to "Validation", "Data Cleaning…" to "Clean Data", "Filter by Cell Colour" to "Filter Colour", "Clear Advanced Filters" to "Clear Filters", "Pivot Summary…" to "Pivot", "Dashboard Builder…" to "Dashboard", "Formula dependencies…" to "Dependencies", "Insert chart…" to "Chart", "Insert function…" to "ƒx Insert", "Formula help" to "ƒx Help",
             "Workbook info" to "Info", "Refresh current sheet formulas" to "↻ Refresh"
         )
         items.forEach { item ->
@@ -3213,6 +3216,80 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
         status.text = "Colour filter: " + matching.size + " matching row(s)"
     }
 
+    private fun formulaDependenciesMenu() {
+        val formulaText = data[selected].orEmpty()
+        if (!formulaText.trimStart().startsWith("=")) {
+            status.text = "Select a cell containing a formula first"
+            Toast.makeText(this, "Select a formula cell first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val snapshot = sheets.mapValues { (_, cells) -> cells.toMap() }
+        val dependencies = formulaDependencies(sheetName, formulaText, snapshot)
+        val lines = dependencies.sorted().map { reference ->
+            val split = reference.indexOf('!')
+            val targetSheet = if (split >= 0) reference.substring(0, split) else sheetName
+            val address = if (split >= 0) reference.substring(split + 1) else reference
+            "$reference  =  ${snapshot[targetSheet]?.get(address).orEmpty()}"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Formula dependencies • $sheetName!$selected")
+            .setMessage(if (lines.isEmpty()) "No direct cell references were found in this formula." else lines.joinToString("\\n"))
+            .setPositiveButton("OK", null)
+            .showProfessional()
+        status.text = "Formula dependencies: ${dependencies.size} cell(s)"
+    }
+
+    private fun chartMenu() {
+        val used = usedRange()
+        val defaultRange = selectedRangeLabel?.takeIf { it.contains(":") }
+            ?: "A1:${colName(minOf(1, used.second))}${used.first}"
+        val rangeInput = EditText(this).apply {
+            hint = "Two columns: labels and numbers (e.g. A1:B10)"
+            setSingleLine(true)
+            setText(defaultRange)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+        }
+        AlertDialog.Builder(this).setTitle("Insert native chart")
+            .setMessage("Choose a two-column range. The first row is used as the chart heading; the first column supplies labels and the second supplies numeric values.")
+            .setView(rangeInput)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Preview") { _, _ ->
+                val cells = parseCellRange(rangeInput.text.toString())
+                val rows = cells.mapNotNull { Regex("[0-9]+").find(it)?.value?.toIntOrNull() }.distinct().sorted()
+                val columns = cells.mapNotNull { Regex("^[A-Z]+").find(it)?.value }.distinct().sortedBy { columnIndex(it) }
+                if (rows.size < 2 || columns.size < 2) {
+                    status.text = "Chart needs a header and at least one data row across two columns"
+                    return@setPositiveButton
+                }
+                val labelColumn = columns[0]
+                val valueColumn = columns[1]
+                val labels = mutableListOf<String>()
+                val values = mutableListOf<Double>()
+                rows.drop(1).forEach { row ->
+                    val raw = data[valueColumn + row].orEmpty()
+                    val parsed = raw.toDoubleOrNull()
+                        ?: displayForGrid(valueColumn + row).replace(",", "").toDoubleOrNull()
+                    if (parsed != null) {
+                        labels += data[labelColumn + row].orEmpty().ifBlank { row.toString() }
+                        values += parsed
+                    }
+                }
+                if (values.isEmpty()) {
+                    status.text = "No numeric values found in ${valueColumn}${rows.first() + 1}:${valueColumn}${rows.last()}"
+                    return@setPositiveButton
+                }
+                val title = data[valueColumn + rows.first()].orEmpty().ifBlank { "Chart" }
+                val preview = NativeChartView(this, labels, values, title).apply {
+                    layoutParams = LinearLayout.LayoutParams(-1, dp(280))
+                }
+                AlertDialog.Builder(this).setTitle("Chart preview")
+                    .setView(preview)
+                    .setPositiveButton("Close", null)
+                    .showProfessional()
+                status.text = "Native chart preview • ${values.size} data point(s)"
+            }.showProfessional()
+    }
+
     private fun pivotSummaryMenu(dashboard: Boolean) {
         val rangeInput = EditText(this).apply { hint = "Data range e.g. A1:D100"; setSingleLine(true); setText(selectedRangeLabel ?: selected) }
         AlertDialog.Builder(this).setTitle(if (dashboard) "Dashboard Builder" else "Pivot Summary").setView(rangeInput)
@@ -3284,7 +3361,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
             .showProfessional()
     }
 
-    private fun sortColumn() {
+    private fun sortColumn(descending: Boolean = false) {
         val col = selected.takeWhile { it.isLetter() }
         val sortColumnIndex = columnIndex(col)
         val headerRow = tableHeaderRow ?: 1
@@ -3311,14 +3388,17 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
         try {
             backgroundExecutor.execute {
                 try {
-                    val sorted = rowSnapshot.sortedWith(
-                        compareBy<Pair<Int, List<String>>> { it.second.all { value -> value.isEmpty() } }
-                            .thenBy {
-                                val value = it.second.getOrNull(sortColumnIndex).orEmpty()
-                                value.toDoubleOrNull()?.let { number -> String.format(Locale.US, "%030.8f", number) }
-                                    ?: value.lowercase(Locale.US)
-                            }
-                    )
+                    val rowComparator = compareBy<Pair<Int, List<String>>> { it.second.all { value -> value.isEmpty() } }
+                        .thenBy {
+                            val value = it.second.getOrNull(sortColumnIndex).orEmpty()
+                            value.toDoubleOrNull()?.let { number -> String.format(Locale.US, "%030.8f", number) }
+                                ?: value.lowercase(Locale.US)
+                        }
+                    val sorted = if (descending) rowSnapshot.sortedWith(rowComparator).let { ordered ->
+                        val populated = ordered.filterNot { pair -> pair.second.all { it.isEmpty() } }.reversed()
+                        val blanks = ordered.filter { pair -> pair.second.all { it.isEmpty() } }
+                        populated + blanks
+                    } else rowSnapshot.sortedWith(rowComparator)
                     mainHandler.post {
                         if (isFinishing || isDestroyed || jobId != sortJobId.get() ||
                             sheetName != capturedSheet || rowCount != capturedRowCount ||
