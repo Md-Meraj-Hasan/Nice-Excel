@@ -3154,11 +3154,11 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
     private fun conditionalFormattingMenu() {
         val rangeInput = EditText(this).apply { hint = "Range e.g. A1:D20"; setSingleLine(true); setText(selectedRangeLabel ?: selected) }
         val options = arrayOf("Greater than", "Less than", "Equal to", "Text contains", "Duplicate values", "Blank cells")
-        AlertDialog.Builder(this).setTitle("Conditional Formatting").setMessage("Highlight matching cells in the entered range.")
+        AlertDialog.Builder(this).setTitle("Conditional Formatting").setView(rangeInput)
             .setItems(options) { _, which ->
                 val rawRange = rangeInput.text.toString().trim().uppercase(Locale.ROOT)
                 val range = if (Regex("^[A-Z]{1,3}[0-9]+$").matches(rawRange)) "$rawRange:$rawRange" else rawRange
-                val cells = parseCellRange(rawRange)
+                val cells = parseCellRange(range)
                 if (cells.isEmpty()) { status.text = "Enter a valid range such as A1:D20"; return@setItems }
                 if (which >= 4) {
                     val rule = ConditionalFormatRule(type = if (which == 4) "duplicateValues" else "blanks", range = range)
@@ -3174,9 +3174,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
                             applyConditionalRule(ConditionalFormatRule(type = type, range = range, operator = op, value = value, text = value), cells)
                         }.showProfessional()
                 }
-            }.setNegativeButton("Cancel", null).showProfessional().also { dialog ->
-                dialog.setOnShowListener { dialog.setMessage("Range: " + rangeInput.text + "\nChoose a conditional formatting rule.") }
-            }
+            }.setNegativeButton("Cancel", null).showProfessional()
     }
 
     private fun applyConditionalRule(rule: ConditionalFormatRule, cells: List<String>) {
