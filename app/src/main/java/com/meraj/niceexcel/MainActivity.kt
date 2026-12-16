@@ -3219,12 +3219,6 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
     private fun applyConditionalRule(rule: ConditionalFormatRule, cells: List<String>) {
         val error = ConditionalFormatting.validate(rule)
         if (error != null) { status.text = error; return }
-        // Conditional formatting changes cell styles; capture one undo point before applying.
-        undoHistory.getOrPut(sheetName) { mutableListOf() }.add(data.toMap())
-        redoHistory.getOrPut(sheetName) { mutableListOf() }.clear()
-        val styleHistory = styleUndoHistory.getOrPut(sheetName) { mutableListOf() }
-        styleHistory.add(sheetStyles.mapValues { (_, style) -> style.copy() })
-        styleRedoHistory.getOrPut(sheetName) { mutableListOf() }.clear()
         val values = cells.map { data[it] }
         val counts = ConditionalFormatting.duplicateCounts(values)
         var changed = 0
