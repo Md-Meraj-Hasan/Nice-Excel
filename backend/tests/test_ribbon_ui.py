@@ -35,7 +35,7 @@ def test_hyperformula_is_offline_and_only_runs_as_hidden_calculation_runtime():
     assert "android:exported=\"false\"" in manifest
     assert "new WebView(getApplicationContext())" in service
     assert 'webView.loadUrl("file:///android_asset/hyperformula_runtime.html")' in service
-    assert "HyperFormulaServiceClient.recalculateSnapshot" in client
+    assert "HyperFormulaServiceClient.recalculateSnapshot" in NATIVE.read_text(encoding="utf-8")
     assert "window.HyperFormula.buildFromSheets" in runtime
     assert "niceexcel_index.html" not in service + client + runtime
 
