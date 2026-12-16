@@ -21,22 +21,19 @@ ZIP integrity is checked. Android Gradle compilation and on-device testing have 
 - Existing workbook data can extend beyond the default grid based on imported content.
 - No new runtime dependency added.
 
-## Spreadsheet engine investigation
-HyperFormula 3.5.0 is the primary formula calculation engine for the native Android grid. It is distributed under GPL-3.0-only and configured with the required `licenseKey: 'gpl-v3'`. The Android app runs the bundled JavaScript engine offline in a dedicated `:hyperformula` process so formula calculation does not block the native grid's UI process.
+## Native Android architecture
 
-The native grid retains its existing bounded background worker pool, formula-result cache, dependency-based recalculation selection, workbook revision checks, and main-thread-only view updates. Apache POI remains a guarded fallback if the isolated HyperFormula runtime cannot return a requested result.
+The Android application is **native Kotlin only**. The worksheet grid, ribbon, dialogs, editing, formatting, workbook import/export, and formula recalculation run through Android/Kotlin components. There is no WebView, HTML/CSS/JavaScript frontend, embedded browser runtime, or local Flask server in the APK.
 
-### HyperFormula development and build
-- Install the pinned npm dependencies: `npm install`.
-- Run formula smoke tests: `npm run test:hyperformula`.
-- Build the offline WebView bundle: `npm run build:hyperformula`.
-- Then build the Android APK with Gradle.
-- GitHub Actions runs the formula tests and generates the bundle before Android unit tests and APK assembly.
-- The APK does not load HyperFormula from a CDN and does not require internet access for formula calculations.
-- The project is licensed under GPL-3.0-only; see `LICENSE` and `THIRD_PARTY_NOTICES.md`.
+Formula recalculation uses the native Apache POI bridge (`PoiFormulaBridge`) with the existing Kotlin formula fallback. Formula compatibility is not identical to every Microsoft Excel version; unsupported formulas must be tested with representative workbooks.
 
-HyperFormula coverage is broad but is not identical to every Microsoft Excel version or feature. The native grid also renders non-anchor cells from HyperFormula array-formula ranges (including tested FILTER results). HyperFormula does not implement modern Excel dynamic-array behavior; array output dimensions have engine-specific constraints and must be tested with representative workbooks. Formula support must be verified with the included tests and representative real workbooks.
+The separate `backend/` directory is retained for repository-side API development and its Python tests; it is not launched or packaged as an Android WebView interface.
 
+## Native formula engine
+
+Apache POI evaluates workbook formulas from a snapshot of all sheets in a background worker. Results are committed to the native grid only when the workbook revision still matches, preventing stale calculations from overwriting newer edits. HyperFormula's embedded JavaScript/WebView runtime has been removed.
+
+`./gradlew testDebugUnitTest` runs the native JVM formula tests. GitHub Actions builds the debug APK after backend and Android unit tests.
 
 ## v1.0.0 — text formula coverage
 - Added text-returning formulas: `CONCAT`, `CONCATENATE`, `LEFT`, `RIGHT`, `MID`, `LEN`, `LOWER`, `UPPER`, `TRIM`, and `PROPER`.
