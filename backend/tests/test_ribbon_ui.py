@@ -3,9 +3,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 NATIVE = ROOT / "app" / "src" / "main" / "java" / "com" / "meraj" / "niceexcel" / "MainActivity.kt"
 MANIFEST = ROOT / "app" / "src" / "main" / "AndroidManifest.xml"
+SERVICE = ROOT / "app" / "src" / "main" / "java" / "com" / "meraj" / "niceexcel" / "HyperFormulaEngineService.java"
+CLIENT = ROOT / "app" / "src" / "main" / "java" / "com" / "meraj" / "niceexcel" / "HyperFormulaServiceClient.kt"
+RUNTIME = ROOT / "app" / "src" / "main" / "assets" / "hyperformula_runtime.html"
 
 
-def test_advanced_ribbon_is_native_and_has_no_web_entry():
+def test_advanced_ribbon_is_native_and_has_no_web_excel_screen():
     native = NATIVE.read_text(encoding="utf-8")
     manifest = MANIFEST.read_text(encoding="utf-8")
     assert '"Advanced"' in native
@@ -20,20 +23,21 @@ def test_advanced_ribbon_is_native_and_has_no_web_entry():
     ]:
         assert handler in native
     assert "FlaskActivity" not in native + manifest
-    assert "HyperFormulaEngineService" not in manifest
+    assert "niceexcel_index.html" not in native + manifest
 
 
-def test_android_app_has_no_webview_or_web_runtime_components():
-    tree = list((ROOT / "app" / "src" / "main").rglob("*"))
-    source = "\n".join(
-        item.read_text(encoding="utf-8", errors="ignore")
-        for item in tree if item.is_file() and item.suffix in {".kt", ".java", ".xml", ".html"}
-    )
-    assert "android.webkit.WebView" not in source
-    assert "WebView(" not in source
-    assert "niceexcel_index.html" not in source
-    assert "hyperformula_runtime.html" not in source
-    assert "FlaskActivity" not in source
+def test_hyperformula_is_offline_and_only_runs_as_hidden_calculation_runtime():
+    manifest = MANIFEST.read_text(encoding="utf-8")
+    service = SERVICE.read_text(encoding="utf-8")
+    client = CLIENT.read_text(encoding="utf-8")
+    runtime = RUNTIME.read_text(encoding="utf-8")
+    assert 'android:name=".HyperFormulaEngineService"' in manifest
+    assert "android:exported=\"false\"" in manifest
+    assert "new WebView(getApplicationContext())" in service
+    assert 'webView.loadUrl("file:///android_asset/hyperformula_runtime.html")' in service
+    assert "HyperFormulaServiceClient.recalculateSnapshot" in client
+    assert "window.HyperFormula.buildFromSheets" in runtime
+    assert "niceexcel_index.html" not in service + client + runtime
 
 
 def test_native_table_tools_accept_custom_ranges_and_apply_borders():
@@ -58,7 +62,8 @@ def test_native_black_theme_keeps_cell_and_editor_text_readable():
     assert 'window.statusBarColor = if (darkMode) Color.BLACK' in native
 
 
-def test_native_formula_recalculation_uses_apache_poi_without_web_runtime():
+def test_native_formula_recalculation_uses_original_hyperformula_only():
     native = NATIVE.read_text(encoding="utf-8")
-    assert "PoiFormulaBridge.evaluateAll(allSheetsSnapshot)" in native
-    assert "HyperFormulaServiceClient" not in native
+    assert "HyperFormulaServiceClient.recalculateSnapshot" in native
+    assert "PoiFormulaBridge.evaluateAll(allSheetsSnapshot)" not in native
+    assert "HYPERFORMULA_RUNTIME_FAILURE: no alternate formula engine will be used" in native
