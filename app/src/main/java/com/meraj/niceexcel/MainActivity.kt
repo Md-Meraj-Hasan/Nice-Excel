@@ -951,6 +951,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
             if (filterColumn != null && filterText != null) mapOf(filterColumn!! to filterText!!) else emptyMap()
         }
         val rowLimit = rowCount
+        val capturedHeaderRow = tableHeaderRow ?: 1
         val capturedFillColor = filterFillColor
         // Snapshot active text and fill-colour criteria on the UI thread.
         val columnValues = criteria.mapValues { (col, _) ->
@@ -966,7 +967,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
         try {
             backgroundExecutor.execute {
                 try {
-                    val headerLimit = tableHeaderRow ?: 1
+                    val headerLimit = capturedHeaderRow
                     val visibleRows = (2..rowLimit).filter { row ->
                         row <= headerLimit || (criteria.all { (col, query) ->
                             columnValues[col]?.get(row).orEmpty().contains(query, ignoreCase = true)
@@ -976,7 +977,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
                         // Drop stale results after a sheet switch, newer filter, row-count change,
                         // or edits to the filtered column. Never apply yesterday's answer to new data.
                         if (isFinishing || isDestroyed || jobId != filterJobId.get() ||
-                            sheetName != capturedSheet || rowCount != rowLimit ||
+                            sheetName != capturedSheet || rowCount != rowLimit || (tableHeaderRow ?: 1) != capturedHeaderRow ||
                             workbookRevision.get() != capturedRevision ||
                             filterCriteria.toMap().ifEmpty {
                                 if (filterColumn != null && filterText != null) mapOf(filterColumn!! to filterText!!) else emptyMap()
