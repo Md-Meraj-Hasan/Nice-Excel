@@ -21,19 +21,25 @@ ZIP integrity is checked. Android Gradle compilation and on-device testing have 
 - Existing workbook data can extend beyond the default grid based on imported content.
 - No new runtime dependency added.
 
-## Native Android architecture
+## Current Android architecture
 
-The Android application is **native Kotlin only**. The worksheet grid, ribbon, dialogs, editing, formatting, workbook import/export, and formula recalculation run through Android/Kotlin components. There is no WebView, HTML/CSS/JavaScript frontend, embedded browser runtime, or local Flask server in the APK.
+- The worksheet interface is a **native Kotlin Android grid**. Menus, cell editing, selection, formatting, workbook operations, filters, and dialogs are native Android UI.
+- Formula calculations use **HyperFormula**, bundled locally and hosted by a headless Android WebView service. This WebView is only the offline calculation runtime; it does not render the spreadsheet UI and does not require a network connection.
+- Apache POI remains in the Android dependencies for XLSX workbook import/export. It is **not** a replacement for HyperFormula formula evaluation.
+- The Flask prototype and its Web UI are not part of the Android app build. The obsolete Flask server entry points and backend-only workflow steps have been removed.
+- Charts, bar charts, plots, and graph previews are intentionally excluded from the app.
 
-Formula recalculation uses the native Apache POI bridge (`PoiFormulaBridge`) with the existing Kotlin formula fallback. Formula compatibility is not identical to every Microsoft Excel version; unsupported formulas must be tested with representative workbooks.
+## Current feature scope
 
-The separate `backend/` directory is retained for repository-side API development and its Python tests; it is not launched or packaged as an Android WebView interface.
+The native app retains the workbook grid, worksheet tabs, formula bar and function picker, HyperFormula calculation, XLSX and CSV open/save, Undo/Redo, copy/paste, find/replace, merge/unmerge, cell and range formatting, table tools, sorting, filtering, conditional formatting, data validation checks, data cleaning, formula dependency inspection, day/black themes, and native PDF export. The Insert menu also provides a symbol picker.
 
-## Native formula engine
+Some advanced features remain partial and require runtime verification; in particular, data validation currently checks selected ranges rather than enforcing a persistent per-cell Excel validation rule. The Android instrumentation smoke test is not automatically run by the current GitHub Actions workflow, so a successful APK build alone does not prove device-level formula behavior.
 
-Apache POI evaluates workbook formulas from a snapshot of all sheets in a background worker. Results are committed to the native grid only when the workbook revision still matches, preventing stale calculations from overwriting newer edits. HyperFormula's embedded JavaScript/WebView runtime has been removed.
+## Build and verification
 
-`./gradlew testDebugUnitTest` runs the native JVM formula tests. GitHub Actions builds the debug APK after backend and Android unit tests.
+GitHub Actions workflow: `.github/workflows/build-apk.yml`. It builds the offline HyperFormula bundle, runs the configured Android unit tests, and builds the debug APK. Check the workflow run for the latest result. Device-level verification still requires an Android emulator or device.
+
+> The version notes below are historical development records. Where they describe Flask, WebView spreadsheet UI, Apache POI formula evaluation, or removed chart prototypes, they do not describe the current app architecture.
 
 ## v1.0.0 — text formula coverage
 - Added text-returning formulas: `CONCAT`, `CONCATENATE`, `LEFT`, `RIGHT`, `MID`, `LEN`, `LOWER`, `UPPER`, `TRIM`, and `PROPER`.
