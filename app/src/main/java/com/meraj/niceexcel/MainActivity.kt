@@ -2087,7 +2087,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
         val spillPrefix = "$targetSheet!"
         formulaSpillCache.keys.filter { it.startsWith(spillPrefix) }.forEach { formulaSpillCache.remove(it) }
         formulaCells.keys.forEach { address -> cellViews[address]?.text = "…" }
-        Log.i("NiceExcel-Formula", "HYPERFORMULA_MANUAL_REFRESH sheet=$targetSheet formulas=${formulaCells.size}")
+        Log.i("NiceExcel-Formula", "NATIVE_FORMULA_MANUAL_REFRESH sheet=$targetSheet formulas=${formulaCells.size}")
         status.text = "Refreshing formulas in $targetSheet…"
         scheduleFormulaRecalculation()
     }
@@ -2106,12 +2106,12 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
         // Dependency-only invalidation can miss INDIRECT/OFFSET, named ranges, dynamic
         // references, and cross-sheet chains; those stale results were showing as FAIL
         // in formula-status/check columns after users edited an otherwise unrelated cell.
-        // HyperFormula maintains its dependency graph, so requesting all formula cells
-        // does not rebuild the engine when the sheet structure is unchanged.
+        // Apache POI evaluates one complete workbook snapshot so cross-sheet references
+        // are available during the same calculation pass.
         val formulas = allFormulas
         Log.i(
             "NiceExcel-Formula",
-            "HYPERFORMULA_RECALC_SCOPE changedCells=${changedCells?.size ?: -1} formulas=${formulas.size} mode=FULL_WORKBOOK"
+            "NATIVE_FORMULA_RECALC_SCOPE changedCells=${changedCells?.size ?: -1} formulas=${formulas.size} mode=FULL_WORKBOOK"
         )
         if (formulas.isEmpty()) return
 
@@ -2155,7 +2155,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
                     if (jobId != formulaRecalcJobId.get() || revision != workbookRevision.get()) {
                         Log.i(
                             "NiceExcel-Formula",
-                            "HYPERFORMULA_STALE_RESULT_IGNORED: job=$jobId currentJob=${formulaRecalcJobId.get()}, revision=$revision currentRevision=${workbookRevision.get()}, sheet=$activeSheet"
+                            "NATIVE_FORMULA_STALE_RESULT_IGNORED: job=$jobId currentJob=${formulaRecalcJobId.get()}, revision=$revision currentRevision=${workbookRevision.get()}, sheet=$activeSheet"
                         )
                         return@post
                     }
