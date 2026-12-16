@@ -186,7 +186,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
     // (fill, border, selection state) has not actually changed.
     private val appliedCellBackgrounds = java.util.WeakHashMap<TextView, String>()
     private val mergedOriginalTextSizes = java.util.WeakHashMap<TextView, Float>()
-    // Formula results are expensive (POI + fallback evaluator); reuse them across style-only renders.
+    // Formula results are expensive (native POI evaluator); reuse them across style-only renders.
     private val formulaDisplayCache = mutableMapOf<String, String>()
     // Array-formula result cells are cached separately; the workbook stores only the anchor formula.
     private val formulaSpillCache = mutableMapOf<String, String>()
@@ -675,7 +675,8 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
                 "Open workbook…" to { openMenu() },
                 "Save" to { saveMenu() },
                 "Save As…" to { saveMenu() },
-                "Export CSV…" to { saveCsv() }
+                "Export CSV…" to { saveCsv() },
+                "Export PDF…" to { savePdf() }
             )
             "Home" -> listOf(
                 "Undo" to { undo() }, "Redo" to { redo() },
@@ -737,7 +738,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
         ribbonTools.removeAllViews()
         val compactLabels = mapOf(
             "New workbook" to "＋ New", "Open workbook…" to "Open", "Save" to "Save", "Save As…" to "Save As",
-            "Export CSV…" to "CSV", "Undo" to "↶ Undo", "Redo" to "↷ Redo", "Copy selected cell" to "Copy",
+            "Export CSV…" to "CSV", "Export PDF…" to "PDF", "Undo" to "↶ Undo", "Redo" to "↷ Redo", "Copy selected cell" to "Copy",
             "Clear selected cell" to "Clear", "Cell formatting…" to "Format", "Paste range from clipboard" to "Paste Range",
             "Find / Replace…" to "Find", "Table tools…" to "Table",
             "Merge Top to Bottom" to "Merge ↓", "Merge Left to Right" to "Merge →",
@@ -3482,7 +3483,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
     }
     /**
      * Save a stable workbook snapshot off the UI thread. The OOXML writer preserves
-     * formula expressions; calculated display values are maintained by HyperFormula.
+     * formula expressions; calculated display values are maintained by the native formula evaluator.
      */
     private fun saveXlsxWithCalc(uri: android.net.Uri) {
         val sheetSnapshot = sheets.mapValues { (_, cells) -> cells.toMap() }
@@ -3544,6 +3545,54 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
         }
         startActivityForResult(i, 11)
     }
+    private fun savePdf() {
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/pdf"
+            putExtra(Intent.EXTRA_TITLE, "NiceExcel.pdf")
+        }
+        startActivityForResult(intent, 15)
+    }
+
+    /** Export every worksheet as paginated A4 landscape PDF using Android PdfDocument. */
+    private fun savePdfToUri(uri: android.net.Uri) {
+        val sheetSnapshot = sheets.mapValues { (_, cells) -> cells.toMap() }
+        val styleSnapshot = styles.mapValues { (_, cellStyles) -> cellStyles.mapValues { (_, style) -> style.copy() } }
+        status.text = "Preparing PDF…"
+        try {
+            backgroundExecutor.execute {
+                try {
+                    val displaySheets = sheetSnapshot.mapValues { (name, cells) ->
+                        cells.toMutableMap().apply {
+                            val results = PoiFormulaBridge.evaluateAll(sheetSnapshot)
+                            cells.forEach { (address, raw) ->
+                                if (raw.trimStart().startsWith("=")) {
+                                    val result = results["$name!$address"]
+                                    this[address] = result?.text
+                                        ?: result?.number?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }
+                                        ?: result?.error
+                                        ?: raw
+                                }
+                            }
+                        }
+                    }
+                    val destination = contentResolver.openOutputStream(uri)
+                        ?: error("Could not open the selected PDF save destination")
+                    destination.use { output -> NativePdfExporter.write(output, displaySheets, styleSnapshot) }
+                    mainHandler.post {
+                        if (!isFinishing && !isDestroyed) status.text = "PDF exported • ${displaySheets.size} worksheet(s)"
+                    }
+                } catch (error: Exception) {
+                    mainHandler.post {
+                        if (!isFinishing && !isDestroyed) status.text = "PDF export failed: ${error.message ?: "unknown error"}"
+                    }
+                }
+            }
+        } catch (error: RejectedExecutionException) {
+            status.text = "PDF export unavailable: background worker is closing"
+        }
+    }
+
     @Deprecated("Deprecated")
     override fun onActivityResult(requestCode:Int,resultCode:Int,intent:Intent?) {
         super.onActivityResult(requestCode,resultCode,intent)
@@ -3561,6 +3610,8 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
                 status.text = "CSV saved • $sheetName.csv"
             } else if(requestCode==13) {
                 saveXlsxWithCalc(intent.data!!)
+            } else if(requestCode==15) {
+                savePdfToUri(intent.data!!)
             } else if(requestCode==12) {
                 val csvText = contentResolver.openInputStream(intent.data!!)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
                     ?: error("Could not read the selected CSV file")
