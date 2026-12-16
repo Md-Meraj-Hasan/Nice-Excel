@@ -3693,16 +3693,16 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
         try {
             backgroundExecutor.execute {
                 try {
-                    val formulaResults = PoiFormulaBridge.evaluateAll(sheetSnapshot)
+                    val formulas = sheetSnapshot.flatMap { (name, cells) ->
+                        cells.filterValues { it.trimStart().startsWith("=") }
+                            .map { (address, raw) -> Triple(name, address, raw) }
+                    }
+                    val formulaResults = HyperFormulaServiceClient.recalculateSnapshot(this@MainActivity, sheetSnapshot, formulas)
                     val displaySheets = sheetSnapshot.mapValues { (name, cells) ->
                         cells.toMutableMap().apply {
                             cells.forEach { (address, raw) ->
                                 if (raw.trimStart().startsWith("=")) {
-                                    val result = formulaResults["$name!$address"]
-                                    this[address] = result?.text
-                                        ?: result?.number?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }
-                                        ?: result?.error
-                                        ?: raw
+                                    this[address] = formulaResults.formulaResults["$name!$address"] ?: raw
                                 }
                             }
                         }
