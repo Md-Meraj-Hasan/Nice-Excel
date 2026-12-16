@@ -3548,6 +3548,9 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
         "Number (2 decimals)" -> String.format(Locale.US, "%.2f", value)
         "Percentage" -> String.format(Locale.US, "%.2f%%", value * 100.0)
         "Currency" -> String.format(Locale.US, "$%.2f", value)
+        "Date (text display)" -> runCatching {
+            LocalDate.of(1899, 12, 30).plusDays(kotlin.math.floor(value).toLong()).toString()
+        }.getOrDefault(fallback)
         else -> if (value % 1.0 == 0.0) value.toLong().toString() else String.format(Locale.US, "%.4f", value)
     }
 
@@ -3685,9 +3688,14 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
                     val displaySheets = sheetSnapshot.mapValues { (name, cells) ->
                         cells.toMutableMap().apply {
                             cells.forEach { (address, raw) ->
-                                if (raw.trimStart().startsWith("=")) {
-                                    this[address] = formulaResults.formulaResults["$name!$address"] ?: raw
-                                }
+                                val calculated = if (raw.trimStart().startsWith("=")) {
+                                    formulaResults.formulaResults["$name!$address"] ?: raw
+                                } else raw
+                                val numberFormat = styleSnapshot[name]?.get(address)?.numberFormat ?: "General"
+                                val numericValue = calculated.toDoubleOrNull()
+                                this[address] = if (numericValue != null && numberFormat != "General") {
+                                    formatNumber(numericValue, numberFormat, calculated)
+                                } else calculated
                             }
                         }
                     }
