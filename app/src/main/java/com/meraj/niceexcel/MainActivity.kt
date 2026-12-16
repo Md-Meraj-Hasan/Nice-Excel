@@ -697,7 +697,6 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
                 "Unmerge selected range…" to { unmergeCellsDialog() },
                 "AI Auto Fill…" to { autoFillDialog() },
                 "Table tools…" to { tableMenu() },
-                "Insert chart…" to { chartMenu() }
             )
             "Format" -> listOf(
                 "Format cells…" to { formattingMenu() },
@@ -749,7 +748,7 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
             "Format cells…" to "Cells", "Range formatting…" to "Range", "Font size…" to "Size", "Text alignment…" to "Align",
             "Number format…" to "Number", "Selected row: Single / Double line…" to "↵ Wrap", "Table styles…" to "Styles",
             "Sort column A → Z" to "Sort A→Z", "Sort column Z → A" to "Sort Z→A", "Filter column…" to "Filter", "Clear filter" to "Clear filter", "Find / Replace…" to "Find",
-            "Workbook data range info" to "Range info", "Conditional Formatting…" to "Conditional", "Data Validation…" to "Validation", "Data Cleaning…" to "Clean Data", "Filter by Cell Colour" to "Filter Colour", "Clear Advanced Filters" to "Clear Filters", "Pivot Summary…" to "Pivot", "Dashboard Builder…" to "Dashboard", "Formula dependencies…" to "Dependencies", "Insert chart…" to "Chart", "Insert function…" to "ƒx Insert", "Formula help" to "ƒx Help",
+            "Workbook data range info" to "Range info", "Conditional Formatting…" to "Conditional", "Data Validation…" to "Validation", "Data Cleaning…" to "Clean Data", "Filter by Cell Colour" to "Filter Colour", "Clear Advanced Filters" to "Clear Filters", "Pivot Summary…" to "Pivot", "Dashboard Builder…" to "Dashboard", "Formula dependencies…" to "Dependencies", "Insert function…" to "ƒx Insert", "Formula help" to "ƒx Help",
             "Workbook info" to "Info", "Refresh current sheet formulas" to "↻ Refresh"
         )
         items.forEach { item ->
@@ -3288,57 +3287,6 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
             .setPositiveButton("OK", null)
             .showProfessional()
         status.text = "Formula dependencies: ${dependencies.size} cell(s)"
-    }
-
-    private fun chartMenu() {
-        val used = usedRange()
-        val defaultRange = selectedRangeLabel?.takeIf { it.contains(":") }
-            ?: "A1:${colName(minOf(1, used.second))}${used.first}"
-        val rangeInput = EditText(this).apply {
-            hint = "Two columns: labels and numbers (e.g. A1:B10)"
-            setSingleLine(true)
-            setText(defaultRange)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
-        }
-        AlertDialog.Builder(this).setTitle("Insert native chart")
-            .setMessage("Choose a two-column range. The first row is used as the chart heading; the first column supplies labels and the second supplies numeric values.")
-            .setView(rangeInput)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Preview") { _, _ ->
-                val cells = parseCellRange(rangeInput.text.toString())
-                val rows = cells.mapNotNull { Regex("[0-9]+").find(it)?.value?.toIntOrNull() }.distinct().sorted()
-                val columns = cells.mapNotNull { Regex("^[A-Z]+").find(it)?.value }.distinct().sortedBy { columnIndex(it) }
-                if (rows.size < 2 || columns.size < 2) {
-                    status.text = "Chart needs a header and at least one data row across two columns"
-                    return@setPositiveButton
-                }
-                val labelColumn = columns[0]
-                val valueColumn = columns[1]
-                val labels = mutableListOf<String>()
-                val values = mutableListOf<Double>()
-                rows.drop(1).forEach { row ->
-                    val raw = data[valueColumn + row].orEmpty()
-                    val parsed = raw.toDoubleOrNull()
-                        ?: displayForGrid(valueColumn + row).replace(",", "").toDoubleOrNull()
-                    if (parsed != null) {
-                        labels += data[labelColumn + row].orEmpty().ifBlank { row.toString() }
-                        values += parsed
-                    }
-                }
-                if (values.isEmpty()) {
-                    status.text = "No numeric values found in ${valueColumn}${rows.first() + 1}:${valueColumn}${rows.last()}"
-                    return@setPositiveButton
-                }
-                val title = data[valueColumn + rows.first()].orEmpty().ifBlank { "Chart" }
-                val preview = NativeChartView(this, labels, values, title).apply {
-                    layoutParams = LinearLayout.LayoutParams(-1, dp(280))
-                }
-                AlertDialog.Builder(this).setTitle("Chart preview")
-                    .setView(preview)
-                    .setPositiveButton("Close", null)
-                    .showProfessional()
-                status.text = "Native chart preview • ${values.size} data point(s)"
-            }.showProfessional()
     }
 
     private fun pivotSummaryMenu(dashboard: Boolean) {
