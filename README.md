@@ -25,7 +25,7 @@ ZIP integrity is checked. Android Gradle compilation and on-device testing have 
 
 - The worksheet interface is a **native Kotlin Android grid**. Menus, cell editing, selection, formatting, workbook operations, filters, and dialogs are native Android UI.
 - Formula calculations use **HyperFormula**, bundled locally and hosted by a headless Android WebView service. This WebView is only the offline calculation runtime; it does not render the spreadsheet UI and does not require a network connection.
-- Apache POI remains in the Android dependencies for XLSX workbook import/export. It is **not** a replacement for HyperFormula formula evaluation.
+- XLSX import/export uses the app's lightweight native OOXML codec (`XlsxCodec`). The unused Apache POI formula bridge and its dependencies have been removed; HyperFormula remains the only formula calculation engine.
 - The Flask prototype and its Web UI are not part of the Android app build. The obsolete Flask server entry points and backend-only workflow steps have been removed.
 - Charts, bar charts, plots, and graph previews are intentionally excluded from the app.
 
