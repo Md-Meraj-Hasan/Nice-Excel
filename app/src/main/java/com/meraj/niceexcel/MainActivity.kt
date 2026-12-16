@@ -956,8 +956,11 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
         val columnValues = criteria.mapValues { (col, _) ->
             (2..rowLimit).associateWith { row -> gridDisplay("${col}$row") }
         }
-        val rowFillMatches = if (capturedFillColor == null) emptySet() else
-            (2..rowLimit).filter { row -> (0 until colLimit).any { c -> sheetStyles["${colName(c)}$row"]?.fillColor == capturedFillColor } }.toSet()
+        val rowFillSnapshot = if (capturedFillColor == null) emptyMap() else
+            (2..rowLimit).associateWith { row ->
+                (0 until colLimit).any { c -> sheetStyles["${colName(c)}$row"]?.fillColor == capturedFillColor }
+            }
+        val rowFillMatches = rowFillSnapshot.filterValues { it }.keys
         val hasActiveFilter = criteria.isNotEmpty() || capturedFillColor != null
         status.text = if (hasActiveFilter) "Applying filters…" else "Clearing filters…"
         try {
@@ -980,6 +983,9 @@ DayPalette("Black", Color.rgb(24,28,36), Color.rgb(238,238,238), Color.rgb(20,20
                             } != criteria || filterFillColor != capturedFillColor) return@post
                         if (columnValues.any { (col, values) ->
                                 values.any { (row, value) -> gridDisplay("${col}$row") != value }
+                            }) return@post
+                        if (capturedFillColor != null && rowFillSnapshot.any { (row, matched) ->
+                                matched != (0 until colLimit).any { c -> sheetStyles["${colName(c)}$row"]?.fillColor == capturedFillColor }
                             }) return@post
                         for (i in 0 until grid.childCount) {
                             val rowView = grid.getChildAt(i) as? LinearLayout ?: continue
